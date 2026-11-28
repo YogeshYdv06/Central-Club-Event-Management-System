@@ -32,7 +32,7 @@ import {
   toggleDemoGoing,
   mountDemoBanner,
   exitDemo
-} from "./demo.js?v=20261127a";
+} from "./demo.js?v=20261127b";
 import {
   USER_KEY,
   esc,

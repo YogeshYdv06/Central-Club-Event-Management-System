@@ -59,18 +59,6 @@ in the same layout — the page even clears any active filters and spotlights th
 card it just created. Students see the same card on their side as soon as the
 document exists.
 
-## Demo mode (opt-in, no sign-in)
-
-Open **`Dashboard.html?demo=1`** (or click *Explore the demo* on the sign-in
-page) to browse the student portal with built-in sample data — no Google
-account, no popup, works inside an iframe. Demo mode is tab-local
-(`sessionStorage`): it never reads or writes Firestore, never changes
-`firestore.rules`, and shows a fixed *Demo mode* pill with an **Exit demo**
-button. Every page's auth gate (dashboard, clubs, events, certificates,
-settings, club & event details) falls back to the sample data when the flag is
-set; RSVPs and join requests only flip local state. Signing in with a real
-account clears the flag automatically.
-
 Fields the cards use (all optional except the ones the form requires):
 
 - **Club**: `id`, `name`, `cat`, `desc`, `theme` (card colour), `icon` (Lucide

@@ -822,17 +822,6 @@ h1 span {
   transform: translateY(-1px);
 }
 
-/* Demo entry — amber so it reads as "try it out", not a real sign-in path. */
-.demo-link {
-  color: #fbbf24;
-  background: rgba(251, 191, 36, 0.1);
-  border-color: rgba(251, 191, 36, 0.32);
-}
-
-.demo-link:hover {
-  background: rgba(251, 191, 36, 0.18);
-}
-
 .toast {
   min-height: 20px;
   margin-top: 12px;

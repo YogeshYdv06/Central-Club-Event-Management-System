@@ -18,7 +18,7 @@ import {
   USER_KEY, esc, initThemeToggle, showToast, sanitizeCsvCell
 } from "./utils.js";
 import { YEAR_LABELS } from "./student-lookup.js";
-import { isDemoMode } from "./demo.js?v=20261127a";
+import { isDemoMode } from "./demo.js?v=20261127b";
 
 const $ = (id) => document.getElementById(id);
 const toastEl = $("toast");

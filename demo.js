@@ -35,16 +35,9 @@ function writeFlag(on) {
 
 /** True when the URL carries ?demo=1 (which arms the flag) or the flag is set. */
 export function isDemoMode() {
-  try {
-    const url = new URL(window.location.href);
-    if (url.searchParams.get("demo") === "1") {
-      writeFlag(true);
-      return true;
-    }
-  } catch {
-    /* fall through to the flag check */
-  }
-  return readFlag();
+  // Demo access removed (request): never arm demo mode, even with ?demo=1.
+  // The gates below keep their fallbacks but will always take the real path.
+  return false;
 }
 
 /** Drop the demo flag (called when a real user signs in) and strip any
