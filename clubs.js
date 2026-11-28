@@ -34,6 +34,16 @@ import {
   isSignedInAsStudent
 } from "./utils.js";
 import { clubCardHTML, myClubItemHTML } from "./clubs-ui.js";
+import {
+  isDemoMode,
+  clearDemoMode,
+  DEMO_USER,
+  demoClubs,
+  demoJoinedClubIds,
+  demoStats,
+  mountDemoBanner,
+  exitDemo
+} from "./demo.js?v=20261127a";
 
 
 /* ---------- state ---------- */
@@ -85,12 +95,37 @@ const requestsBody = document.getElementById("requestsBody");
 const toast = (msg, ms) => showToast(toastEl, msg, ms);
 
 /* ---------- boot ---------- */
+
+/**
+ * Demo mode: club directory from in-memory sample data — no Firestore reads.
+ * Arm with clubs.html?demo=1 (or arrive from the demo dashboard).
+ */
+function bootDemoClubs() {
+  currentUser = DEMO_USER;
+  isAdmin = false;
+  allClubs = demoClubs();
+  joinedClubIds = new Set(demoJoinedClubIds());
+
+  paintProfile(DEMO_USER.displayName, "Student", DEMO_USER.photoURL);
+  reveal();
+  renderClubs();
+  renderMyClubs();
+  const stats = demoStats();
+  updateStats(stats.rsvps, stats.certs);
+  mountDemoBanner();
+}
+
 onAuthStateChanged(auth, async (user) => {
   if (!user) {
+    if (isDemoMode()) {
+      bootDemoClubs();
+      return;
+    }
     window.location.replace("index.html");
     return;
   }
 
+  clearDemoMode();
   currentUser = user;
 
   let displayName = user.displayName || user.email || "Student";
@@ -387,6 +422,10 @@ document.addEventListener("click", (e) => {
 });
 
 logoutBtn?.addEventListener("click", async () => {
+  if (isDemoMode()) {
+    exitDemo();
+    return;
+  }
   logoutBtn.disabled = true;
   try {
     await signOut(auth);

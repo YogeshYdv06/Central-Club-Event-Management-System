@@ -31,3 +31,14 @@
 @media(max-width:900px){.settings-app{grid-template-columns:1fr}.settings-columns{grid-template-columns:1fr 260px}.settings-main{padding-top:24px}}
 @media(max-width:720px){.settings-columns{grid-template-columns:1fr}.settings-side{display:grid;grid-template-columns:1fr 1fr}.back-link{grid-column:1/-1}.settings-intro{align-items:flex-start}.profile-progress{padding:10px}.profile-progress small{max-width:128px}}
 @media(max-width:560px){.settings-main{padding:20px 14px 36px}.settings-intro{display:block}.profile-progress{display:inline-flex;margin-top:16px}.profile-card{padding:18px 15px}.form-grid{grid-template-columns:1fr;gap:14px}.field-wide{grid-column:auto}.settings-side{grid-template-columns:1fr}.back-link{grid-column:auto}.form-actions{align-items:flex-start;flex-direction:column-reverse}.save-button{width:100%}.page-context{display:none!important}.topbar{gap:10px}.topbar .user{gap:8px}}
+
+/* ---------- push reminders card ---------- */
+.push-card{padding:20px}.push-card .card-heading{margin-bottom:16px}.push-card .heading-icon{width:36px;height:36px}
+.push-row{display:flex;align-items:center;gap:9px;padding:11px 12px;border:1px solid rgba(120,130,255,.15);background:rgba(7,11,45,.4);border-radius:12px;margin-bottom:13px}
+.push-status{width:9px;height:9px;border-radius:50%;flex:none;background:#858cb9;transition:background .2s}
+.push-status[data-state="on"]{background:#5ce0ae;box-shadow:0 0 8px rgba(92,224,174,.55)}
+.push-status[data-state="off"]{background:#f0b45a}
+.push-status[data-state="error"]{background:#ff7b8a}
+.push-status-text{font-size:11.5px;color:#c6cbf5;line-height:1.45}
+.push-card .save-button{width:100%}
+.push-card .save-button:disabled{opacity:.5;cursor:not-allowed;transform:none;box-shadow:none}

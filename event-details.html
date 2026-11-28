@@ -5,6 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Event Details – MITSConnect</title>
   <link rel="icon" type="image/png" href="assets/mits-logo.png">
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#050824">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Inter', sans-serif; }
@@ -89,6 +93,15 @@
     import { doc, collection, getDocs, onSnapshot } from "https://www.gstatic.com/firebasejs/13.2.0/firebase-firestore.js";
     import { toggleEventRsvp, rsvpErrorMessage } from "./rsvp-client.js?v=20261116c";
     import { fmtDate, fmtTime, todayStr, showToast } from "./utils.js";
+    import {
+      isDemoMode,
+      clearDemoMode,
+      DEMO_USER,
+      demoEvents,
+      demoRsvpsForEvents,
+      toggleDemoGoing,
+      mountDemoBanner
+    } from "./demo.js?v=20261127a";
 
     const params = new URLSearchParams(window.location.search);
     const eventId = (params.get("id") || "").trim();
@@ -213,13 +226,45 @@
       );
     }
 
+    /**
+     * Demo mode: paint one sample event with no Firestore listeners. The RSVP
+     * button flips local state only (see the click handler below).
+     */
+    function bootDemoEventDetails() {
+      currentUser = DEMO_USER;
+      if (!eventId) {
+        document.getElementById("loading").textContent = "Event not found.";
+        return;
+      }
+      const ev = demoEvents().find((e) => e.id === eventId);
+      if (!ev) {
+        document.getElementById("loading").textContent =
+          "This event does not exist or was deleted.";
+        return;
+      }
+      eventData = ev;
+      const mine = demoRsvpsForEvents()[eventId] || [];
+      isGoing = mine.some((g) => g.uid === DEMO_USER.uid);
+      currentCount = Math.max(0, Number(ev.rsvpCount) || 0);
+      paintMeta();
+      document.getElementById("loading").hidden = true;
+      document.getElementById("eventCard").hidden = false;
+      paintRsvp();
+      mountDemoBanner();
+    }
+
     onAuthStateChanged(auth, (user) => {
       stopListeners();
 
       if (!user) {
+        if (isDemoMode()) {
+          bootDemoEventDetails();
+          return;
+        }
         window.location.replace("index.html");
         return;
       }
+      clearDemoMode();
       currentUser = user;
 
       if (!eventId) {
@@ -236,6 +281,18 @@
       const cap = Number(eventData?.capacity) || 0;
       if (!isGoing && cap > 0 && currentCount >= cap) {
         showToast(toastEl, "Sorry, this event is now full.");
+        return;
+      }
+
+      // Demo mode: flip local RSVP state only — never touch Firestore.
+      if (isDemoMode()) {
+        const nowGoing = toggleDemoGoing(eventId);
+        isGoing = nowGoing;
+        const fresh = demoEvents().find((e) => e.id === eventId);
+        if (fresh) eventData = fresh;
+        currentCount = Math.max(0, Number(eventData?.rsvpCount) || 0);
+        showToast(toastEl, nowGoing ? "RSVP confirmed! You're going." : "RSVP cancelled.");
+        paintRsvp();
         return;
       }
 

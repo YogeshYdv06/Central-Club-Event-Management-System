@@ -35,6 +35,14 @@ import {
   creditBucket,
   renderCertificateDataUrl
 } from "./certificates-ui.js";
+import {
+  isDemoMode,
+  clearDemoMode,
+  DEMO_USER,
+  demoCerts,
+  mountDemoBanner,
+  exitDemo
+} from "./demo.js?v=20261127a";
 
 const $ = (id) => document.getElementById(id);
 const toastEl = $("toast");
@@ -57,14 +65,40 @@ let adminStudents = [];
 let adminEvents = [];
 
 /* ---------- boot ---------- */
+
+/**
+ * Demo mode: certificates & credits from in-memory sample records — no
+ * Firestore listener. Arm with certificates.html?demo=1 (or arrive from the
+ * demo dashboard).
+ */
+async function bootDemoCertificates() {
+  me = DEMO_USER;
+  isAdmin = false;
+  certs = demoCerts();
+  studentFullName = DEMO_USER.displayName;
+
+  paintStudentHeader(DEMO_USER.displayName, DEMO_USER.email, DEMO_USER.photoURL);
+  await enterStudentView();
+  switchStudentTab(activeTab, false);
+
+  if ($("authLoading")) $("authLoading").hidden = true;
+  refreshIcons();
+  mountDemoBanner();
+}
+
 onAuthStateChanged(auth, async (user) => {
   cleanup();
 
   if (!user) {
+    if (isDemoMode()) {
+      await bootDemoCertificates();
+      return;
+    }
     window.location.replace("index.html");
     return;
   }
 
+  clearDemoMode();
   me = user;
   let name = user.displayName || user.email || "Student";
 
@@ -540,6 +574,10 @@ $("menuBtn")?.addEventListener("click", () => setDrawer(!$("sidebar")?.classList
 $("sidebarBackdrop")?.addEventListener("click", () => setDrawer(false));
 
 async function logout() {
+  if (isDemoMode()) {
+    exitDemo();
+    return;
+  }
   cleanup();
   try { await signOut(auth); } catch { /* ignore */ }
   try { localStorage.removeItem(USER_KEY); } catch { /* ignore */ }

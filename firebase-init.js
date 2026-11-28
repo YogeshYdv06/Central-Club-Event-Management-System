@@ -24,3 +24,17 @@ export async function checkIsAdmin(user) {
     return false;
   }
 }
+
+// PWA: register the service worker (offline shell + Web Push display) on every
+// page that boots through this module. Secure contexts only — file:// and
+// plain http are skipped so local preview never throws.
+if (
+  typeof navigator !== "undefined" &&
+  "serviceWorker" in navigator &&
+  (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")
+) {
+  navigator.serviceWorker.register("./sw.js").catch((error) => {
+    console.warn("Service worker registration failed:", error);
+  });
+}
+
