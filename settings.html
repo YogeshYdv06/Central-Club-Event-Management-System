@@ -5,6 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Settings | MITSConnect</title>
   <link rel="icon" type="image/png" href="assets/mits-logo.png">
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#050824">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet">
@@ -74,6 +78,15 @@
               <div class="account-row"><span class="account-symbol"><i data-lucide="mail"></i></span><span><small>Google account</small><b id="accountEmail">Loading...</b></span><span class="verified"><i data-lucide="check"></i></span></div>
               <p class="account-note">Your sign-in email is managed by Google and can't be changed here. The college email saved in your profile is editable.</p>
             </section>
+            <section class="settings-card push-card">
+              <div class="card-heading"><span class="heading-icon purple"><i data-lucide="bell-ring"></i></span><div><h2>Event reminders</h2><p>Push notifications before events you RSVP'd to</p></div></div>
+              <div class="push-row">
+                <span class="push-status" id="pushStatusDot" data-state="checking"></span>
+                <span class="push-status-text" id="pushStatusText">Checking push support…</span>
+              </div>
+              <button class="save-button" id="pushToggleBtn" type="button" disabled><i data-lucide="bell"></i><span>Enable reminders</span></button>
+              <p class="account-note" id="pushHelp">Get a nudge on this device a few hours before an event you're attending — even when the portal isn't open.</p>
+            </section>
             <section class="settings-card tips-card">
               <span class="tip-icon"><i data-lucide="sparkles"></i></span><h2>Make your profile work for you</h2>
               <ul><li>Keep your year and branch current so event and club listings stay relevant.</li><li>Add a few interests so club organizers can understand what you enjoy.</li><li>Only add social links you're comfortable sharing with club organizers.</li></ul>
@@ -86,6 +99,6 @@
   </div>
   <div class="toast" id="settingsToast" role="status" aria-live="polite"></div>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
-  <script type="module" src="settings.js"></script>
+  <script type="module" src="settings.js?v=20261127a"></script>
 </body>
 </html>

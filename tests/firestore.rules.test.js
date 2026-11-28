@@ -14,6 +14,7 @@ const {
   assertSucceeds
 } = require('@firebase/rules-unit-testing');
 const {
+  arrayUnion,
   collection,
   deleteDoc,
   doc,
@@ -316,4 +317,66 @@ test('organizer can edit their event and moderate attendee documents', async () 
 test('outsider cannot read RSVP documents', async () => {
   const outsider = asOutsider();
   await assertFails(getDoc(doc(outsider, 'events', EVENT_ID, 'rsvps', STUDENT.uid)));
+});
+
+/* ------------------------------------------------------------------ */
+/* Web Push tokens (push.js → users/{uid}.fcmTokens)                   */
+/* ------------------------------------------------------------------ */
+
+test('student can save a push token on their own profile', async () => {
+  const db = asUser(STUDENT);
+  await env.withSecurityRulesDisabled(async (context) => {
+    await context.firestore().doc(`users/${STUDENT.uid}`).set({ uid: STUDENT.uid });
+  });
+
+  await assertSucceeds(
+    setDoc(
+      doc(db, 'users', STUDENT.uid),
+      { fcmTokens: arrayUnion('token-abc'), pushEnabled: true, pushUpdatedAt: serverTimestamp() },
+      { merge: true }
+    )
+  );
+
+  const saved = await assertSucceeds(getDoc(doc(db, 'users', STUDENT.uid)));
+  assert.deepEqual(saved.data().fcmTokens, ['token-abc']);
+  assert.equal(saved.data().pushEnabled, true);
+});
+
+test('student cannot write a push token onto somebody else\'s profile', async () => {
+  const db = asUser(STUDENT);
+  await env.withSecurityRulesDisabled(async (context) => {
+    await context.firestore().doc(`users/${OTHER_STUDENT.uid}`).set({ uid: OTHER_STUDENT.uid });
+  });
+
+  await assertFails(
+    setDoc(
+      doc(db, 'users', OTHER_STUDENT.uid),
+      { fcmTokens: arrayUnion('token-abc') },
+      { merge: true }
+    )
+  );
+});
+
+test('saving a push token cannot smuggle in admin fields', async () => {
+  const db = asUser(STUDENT);
+  await env.withSecurityRulesDisabled(async (context) => {
+    await context.firestore().doc(`users/${STUDENT.uid}`).set({ uid: STUDENT.uid });
+  });
+
+  await assertFails(
+    setDoc(
+      doc(db, 'users', STUDENT.uid),
+      { fcmTokens: arrayUnion('token-abc'), isAdmin: true, permissions: ['all'] },
+      { merge: true }
+    )
+  );
+});
+
+test('non-college account cannot create a profile with push tokens', async () => {
+  await assertFails(
+    setDoc(doc(asOutsider(), 'users/outsider'), {
+      uid: 'outsider',
+      fcmTokens: arrayUnion('token-abc')
+    })
+  );
 });

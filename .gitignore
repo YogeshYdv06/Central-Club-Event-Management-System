@@ -15,3 +15,7 @@ build/
 # Logs
 *.log
 npm-debug.log*
+
+# Service-account keys for scripts/send-reminders.mjs (PUSH.md §2)
+service-account*.json
+*firebase-adminsdk*.json

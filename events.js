@@ -13,6 +13,7 @@ import {
   addDoc,
   updateDoc,
   deleteDoc,
+  deleteField,
   getDocs,
   onSnapshot,
   query,
@@ -22,6 +23,16 @@ import {
 import { onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/13.2.0/firebase-auth.js";
 import { loadStudentProfiles, findProfile, yearLabel } from "./student-lookup.js";
 import { toggleEventRsvp, rsvpErrorMessage } from "./rsvp-client.js?v=20261116c";
+import {
+  isDemoMode,
+  clearDemoMode,
+  DEMO_USER,
+  demoEvents,
+  demoRsvpsForEvents,
+  toggleDemoGoing,
+  mountDemoBanner,
+  exitDemo
+} from "./demo.js?v=20261127a";
 import {
   USER_KEY,
   esc,
@@ -72,14 +83,40 @@ const openLists = new Set();
 const inFlightRsvps = new Set();
 
 /* ---------- boot ---------- */
+
+/**
+ * Demo mode: student events view from in-memory sample data — no Firestore
+ * listeners, no profile writes. Arm with events.html?demo=1 (or arrive from
+ * the demo dashboard; the flag lives in sessionStorage).
+ */
+async function bootDemoEvents() {
+  me = DEMO_USER;
+  isAdmin = false;
+  events = demoEvents();
+  rsvps = demoRsvpsForEvents();
+
+  paintStudentHeader(DEMO_USER.displayName, DEMO_USER.email, DEMO_USER.photoURL);
+  await enterStudentView();
+
+  if ($("authLoading")) $("authLoading").hidden = true;
+  refreshIcons();
+  renderStudent();
+  mountDemoBanner();
+}
+
 onAuthStateChanged(auth, async (user) => {
   cleanupListeners();
 
   if (!user) {
+    if (isDemoMode()) {
+      await bootDemoEvents();
+      return;
+    }
     window.location.replace("index.html");
     return;
   }
 
+  clearDemoMode();
   me = user;
 
   let name = user.displayName || user.email || "Student";
@@ -593,6 +630,10 @@ $("menuBtn")?.addEventListener("click", () => setDrawer(!$("sidebar")?.classList
 $("sidebarBackdrop")?.addEventListener("click", () => setDrawer(false));
 
 async function logout() {
+  if (isDemoMode()) {
+    exitDemo();
+    return;
+  }
   cleanupListeners();
   try { await signOut(auth); } catch { /* ignore */ }
   try { localStorage.removeItem(USER_KEY); } catch { /* ignore */ }
@@ -802,6 +843,16 @@ async function toggleRsvp(id, btn) {
     return;
   }
 
+  // Demo mode: flip the local RSVP only — never touch Firestore.
+  if (isDemoMode()) {
+    const nowGoing = toggleDemoGoing(id);
+    events = demoEvents();
+    rsvps = demoRsvpsForEvents();
+    renderStudent();
+    toast(nowGoing ? "You’re registered!" : "RSVP cancelled");
+    return;
+  }
+
   inFlightRsvps.add(id);
   if (btn) btn.disabled = true;
 
@@ -905,7 +956,16 @@ form?.addEventListener("submit", async (e) => {
   let savedId = editingId;
   try {
     if (editingId) {
-      await updateDoc(doc(db, "events", editingId), data);
+      // Moving the event in time re-arms its push reminders: clear the
+      // remindersSent marks so scripts/send-reminders.mjs fires again for the
+      // new date (see PUSH.md). Field deletes need deleteField(), not null.
+      const previous = events.find((ev) => ev.id === editingId);
+      const whenChanged =
+        previous && (previous.date !== data.date || previous.time !== data.time);
+      await updateDoc(
+        doc(db, "events", editingId),
+        whenChanged ? { ...data, remindersSent: deleteField() } : data
+      );
       toast("Event updated");
     } else {
       const created = await addDoc(collection(db, "events"), {

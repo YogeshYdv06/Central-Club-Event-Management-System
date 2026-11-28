@@ -2,6 +2,15 @@ import { onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/
 import { doc, getDoc, serverTimestamp, setDoc } from "https://www.gstatic.com/firebasejs/13.2.0/firebase-firestore.js";
 import { auth, db, checkIsAdmin } from "./firebase-init.js";
 import { ensureStudentProfile } from "./student-profile.js";
+import { probePushSupport, enablePush, disablePush, hasLocalToken } from "./push.js";
+import {
+  isDemoMode,
+  clearDemoMode,
+  DEMO_USER,
+  demoProfile,
+  mountDemoBanner,
+  exitDemo
+} from "./demo.js?v=20261127a";
 
 const $ = (id) => document.getElementById(id);
 const loading = $("authLoading");
@@ -102,11 +111,43 @@ async function loadProfile(user) {
   populate(profile, user);
 }
 
+/**
+ * Demo mode: settings page with a prefilled sample profile — no Firestore
+ * reads/writes. Arm with settings.html?demo=1 (or arrive from the demo
+ * dashboard). Replicates the real boot's finally steps so the push card and
+ * app shell always render.
+ */
+function bootDemoSettings() {
+  currentUser = DEMO_USER;
+  try {
+    $("portalRole").textContent = "Student Portal";
+    const accountEmail = DEMO_USER.email;
+    $("accountEmail").textContent = accountEmail;
+    $("userName").textContent = DEMO_USER.displayName;
+    $("userEmail").textContent = accountEmail;
+    $("avatar").textContent = DEMO_USER.displayName.charAt(0).toUpperCase();
+    populate(demoProfile(), DEMO_USER);
+  } catch (error) {
+    console.error("Demo settings initialization failed:", error);
+  } finally {
+    initPushCard().catch((err) => console.warn("Push card init failed:", err));
+    loading.hidden = true;
+    app.hidden = false;
+    if (window.lucide) window.lucide.createIcons();
+    mountDemoBanner();
+  }
+}
+
 onAuthStateChanged(auth, async (user) => {
   if (!user) {
+    if (isDemoMode()) {
+      bootDemoSettings();
+      return;
+    }
     window.location.replace("index.html");
     return;
   }
+  clearDemoMode();
   currentUser = user;
   try {
     const isAdmin = await checkIsAdmin(user);
@@ -124,6 +165,9 @@ onAuthStateChanged(auth, async (user) => {
     console.error("Settings initialization failed:", error);
     setAlert("Your settings could not be fully loaded. Please refresh and try again.", "error");
   } finally {
+    // Probe push support even if profile load failed — the card must never
+    // sit on "Checking…" forever.
+    initPushCard().catch((err) => console.warn("Push card init failed:", err));
     loading.hidden = true;
     app.hidden = false;
     if (window.lucide) window.lucide.createIcons();
@@ -146,6 +190,12 @@ form.addEventListener("submit", async (event) => {
     firstInvalid?.focus();
     firstInvalid?.scrollIntoView({ behavior: "smooth", block: "center" });
     setAlert("Please check the highlighted fields and try again.", "error");
+    return;
+  }
+
+  // Demo mode: validate the form but never write to Firestore.
+  if (isDemoMode()) {
+    showToast("Demo mode — changes aren't saved.");
     return;
   }
 
@@ -185,6 +235,10 @@ form.addEventListener("submit", async (event) => {
 });
 
 $("logoutBtn").addEventListener("click", async () => {
+  if (isDemoMode()) {
+    exitDemo();
+    return;
+  }
   try { await signOut(auth); } catch (error) { console.error("Sign out failed:", error); }
 });
 
@@ -203,3 +257,117 @@ menuButton?.addEventListener("click", () => {
 });
 backdrop?.addEventListener("click", closeMenu);
 document.querySelectorAll(".sidebar a").forEach((link) => link.addEventListener("click", closeMenu));
+
+/* ------------------------------------------------------------------ */
+/* Event reminders (Web Push)                                          */
+/* ------------------------------------------------------------------ */
+
+const pushDot = $("pushStatusDot");
+const pushText = $("pushStatusText");
+const pushBtn = $("pushToggleBtn");
+const pushHelp = $("pushHelp");
+let pushState = "unknown"; // "on" | "off" | "blocked" | "unsupported" | "no-vapid"
+
+function renderPushCard(state, message) {
+  pushState = state;
+  const dotState =
+    state === "on" ? "on" :
+    state === "off" || state === "blocked" ? "off" :
+    state === "unsupported" || state === "no-vapid" ? "error" : "checking";
+  pushDot.dataset.state = dotState;
+  pushText.textContent = message;
+
+  const label = pushBtn.querySelector("span");
+  if (state === "on") {
+    pushBtn.disabled = false;
+    label.textContent = "Turn off reminders";
+  } else if (state === "off") {
+    pushBtn.disabled = false;
+    label.textContent = "Enable reminders";
+  } else {
+    pushBtn.disabled = true;
+    label.textContent = "Enable reminders";
+  }
+
+  if (state === "no-vapid") {
+    pushHelp.textContent =
+      "Finish setup: Firebase Console → Project settings → Cloud Messaging → Web Push certificates → Generate key pair, then paste it as VAPID_KEY in firebase-config.js.";
+  } else if (state === "unsupported") {
+    pushHelp.textContent =
+      "This browser can't receive push notifications. Try Chrome, Edge or Firefox on desktop/Android, or add the portal to your home screen on iOS 16.4+.";
+  } else if (state === "blocked") {
+    pushHelp.textContent =
+      "Notifications are blocked for this site. Allow them in your browser's address-bar lock icon, then try again.";
+  } else if (state === "on") {
+    pushHelp.textContent =
+      "Reminders are on for this device. You'll get a push before events you've registered for.";
+  } else {
+    pushHelp.textContent =
+      "Get a nudge on this device a few hours before an event you're attending — even when the portal isn't open.";
+  }
+}
+
+async function initPushCard() {
+  const probe = await probePushSupport();
+  if (!probe.ok) {
+    renderPushCard(
+      probe.reason === "no-vapid" ? "no-vapid" : "unsupported",
+      probe.reason === "no-vapid"
+        ? "Push isn't configured yet (missing VAPID key)."
+        : "Push notifications aren't supported on this browser."
+    );
+    return;
+  }
+  if (probe.permission === "denied") {
+    renderPushCard("blocked", "Notifications are blocked for this site.");
+    return;
+  }
+  if (probe.permission === "granted" && hasLocalToken()) {
+    renderPushCard("on", "Reminders are on for this device.");
+  } else {
+    renderPushCard("off", "Reminders are off for this device.");
+  }
+}
+
+pushBtn?.addEventListener("click", async () => {
+  if (!currentUser) return;
+  // Demo mode: never request a token or write fcmTokens.
+  if (isDemoMode()) {
+    showToast("Demo mode — reminders can't be enabled here.");
+    return;
+  }
+  const uid = currentUser.uid;
+  pushBtn.disabled = true;
+  const label = pushBtn.querySelector("span");
+
+  try {
+    if (pushState === "on") {
+      const result = await disablePush(uid);
+      if (result.ok) {
+        renderPushCard("off", "Reminders are off for this device.");
+        showToast("Event reminders turned off");
+      } else {
+        renderPushCard("on", "Couldn't turn reminders off — try again.");
+      }
+    } else {
+      const result = await enablePush(uid);
+      if (result.ok) {
+        renderPushCard("on", "Reminders are on for this device.");
+        showToast("Event reminders enabled");
+      } else if (result.reason === "denied") {
+        renderPushCard("blocked", "Notifications are blocked for this site.");
+      } else if (result.reason === "no-vapid") {
+        renderPushCard("no-vapid", "Push isn't configured yet (missing VAPID key).");
+      } else if (result.reason === "unsupported") {
+        renderPushCard("unsupported", "Push notifications aren't supported on this browser.");
+      } else {
+        renderPushCard("off", "Couldn't enable reminders — please try again.");
+      }
+    }
+  } finally {
+    if (!pushBtn.disabled) {
+      label.textContent = pushState === "on" ? "Turn off reminders" : "Enable reminders";
+    }
+  }
+});
+

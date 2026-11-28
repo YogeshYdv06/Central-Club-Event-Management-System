@@ -21,6 +21,19 @@ import { auth, db, checkIsAdmin } from "./firebase-init.js";
 import { ensureStudentProfile } from "./student-profile.js";
 import { toggleEventRsvp, rsvpErrorMessage } from "./rsvp-client.js?v=20261116c";
 import {
+  isDemoMode,
+  clearDemoMode,
+  DEMO_USER,
+  demoEvents,
+  demoClubs,
+  demoRsvpsForDashboard,
+  demoJoinedClubIds,
+  demoStats,
+  toggleDemoGoing,
+  mountDemoBanner,
+  exitDemo
+} from "./demo.js?v=20261127a";
+import {
   USER_KEY,
   esc,
   todayStr,
@@ -122,14 +135,59 @@ function stopLiveData() {
 
 updateGreetingPrefix();
 
+/**
+ * Demo mode: render the dashboard from in-memory sample data without any
+ * Firestore reads/writes or a signed-in user. Arm with Dashboard.html?demo=1.
+ */
+function bootDemoDashboard() {
+  me = DEMO_USER;
+  events = demoEvents();
+  clubs = demoClubs();
+  rsvps = demoRsvpsForDashboard();
+  joinedClubIds = new Set(demoJoinedClubIds());
+
+  const name = DEMO_USER.displayName;
+  const nameEl = document.getElementById("profileName");
+  const emailEl = document.getElementById("profileEmail");
+  const photoEl = document.getElementById("profilePhoto");
+  const greetingNameEl = document.getElementById("greetingName");
+  const portalLabel = document.getElementById("portalRoleLabel");
+  const badgePill = document.getElementById("userBadgePill");
+
+  if (nameEl) nameEl.textContent = name;
+  if (emailEl) emailEl.textContent = DEMO_USER.email;
+  if (greetingNameEl) greetingNameEl.textContent = name.split(" ")[0];
+  if (portalLabel) portalLabel.textContent = "Student Portal";
+  if (badgePill) badgePill.textContent = "MITS Gwalior • Student";
+  if (photoEl) {
+    photoEl.src = DEMO_USER.photoURL ||
+      `https://ui-avatars.com/api/?name=${encodeURIComponent(name)}&background=6366f1&color=fff`;
+    photoEl.alt = `${name} profile photo`;
+  }
+
+  const stats = demoStats();
+  updateCreditsAndCerts(stats.credits, stats.certs);
+
+  if (loading) loading.hidden = true;
+  if (dashboard) dashboard.hidden = false;
+  renderAll();
+  refreshIcons();
+  mountDemoBanner();
+}
+
 onAuthStateChanged(auth, async (user) => {
   stopLiveData();
 
   if (!user) {
+    if (isDemoMode()) {
+      bootDemoDashboard();
+      return;
+    }
     window.location.replace("index.html");
     return;
   }
 
+  clearDemoMode();
   me = user;
 
   try {
@@ -670,6 +728,21 @@ document.addEventListener("click", async (ev) => {
     return;
   }
 
+  // Demo mode: flip the local RSVP only — never touch Firestore.
+  if (isDemoMode()) {
+    const nowGoing = toggleDemoGoing(id);
+    events = demoEvents();
+    rsvps = demoRsvpsForDashboard();
+    notify(
+      nowGoing
+        ? `Registered for ${eventObj?.title || "event"}!`
+        : `RSVP cancelled for ${eventObj?.title || "event"}.`,
+      "success"
+    );
+    renderAll();
+    return;
+  }
+
   inFlightRsvps.add(id);
   rsvpBtn.disabled = true;
 
@@ -688,6 +761,10 @@ document.addEventListener("click", async (ev) => {
 /* ---------- logout ---------- */
 
 logoutBtn?.addEventListener("click", async () => {
+  if (isDemoMode()) {
+    exitDemo();
+    return;
+  }
   logoutBtn.disabled = true;
   stopLiveData();
   try {

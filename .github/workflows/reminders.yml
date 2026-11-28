@@ -1,0 +1,35 @@
+name: Event reminders
+
+# Hourly Web Push fan-out for upcoming events (see PUSH.md).
+# Requires repo secret FIREBASE_SERVICE_ACCOUNT (service-account JSON).
+# Without the secret the script warns and exits 0 — the workflow stays green.
+
+on:
+  schedule:
+    - cron: "17 * * * *"   # hourly at :17 UTC (≈ :47 IST)
+  workflow_dispatch: {}     # manual "Run workflow" button
+
+permissions:
+  contents: read
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Send due reminders
+        run: npm run reminders
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}

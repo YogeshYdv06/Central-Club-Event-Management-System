@@ -1,0 +1,17 @@
+{
+  "name": "MITSConnect – Club & Event Portal",
+  "short_name": "MITSConnect",
+  "description": "MITS Gwalior official portal for clubs, events, RSVPs, certificates and credits.",
+  "start_url": "./Dashboard.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#050824",
+  "theme_color": "#050824",
+  "icons": [
+    { "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "categories": ["education", "social", "utilities"]
+}

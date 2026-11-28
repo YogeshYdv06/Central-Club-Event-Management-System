@@ -19,6 +19,14 @@ import {
   getClubMemberCount,
   isUserInLegacyMembers
 } from "./utils.js";
+import {
+  isDemoMode,
+  clearDemoMode,
+  DEMO_USER,
+  demoClubs,
+  demoJoinedClubIds,
+  mountDemoBanner
+} from "./demo.js?v=20261127a";
 
 const $ = (s) => document.querySelector(s);
 const toastEl = $("#toast");
@@ -46,12 +54,97 @@ if (!currentClubId) {
 } else {
   onAuthStateChanged(auth, async (user) => {
     if (!user) {
+      if (isDemoMode()) {
+        bootDemoClubDetails();
+        return;
+      }
       window.location.replace("index.html");
       return;
     }
+    clearDemoMode();
     currentUser = user;
     await fetchClubDetails();
   });
+}
+
+/**
+ * Demo mode: paint one sample club with no Firestore reads. The join button
+ * runs a local pending-state flow (request → pending → cancel) and never
+ * writes to the joinRequests subcollection.
+ */
+function bootDemoClubDetails() {
+  currentUser = DEMO_USER;
+  const club = demoClubs().find((c) => c.id === currentClubId);
+  if (!club) {
+    showNotFound("We couldn't find a club with that ID. It may have been removed.");
+    return;
+  }
+  currentClubData = club;
+
+  const memberCount = getClubMemberCount(club);
+  if ($("#clubCat")) $("#clubCat").textContent = club.cat || club.category || "General";
+  if ($("#clubName")) $("#clubName").textContent = club.name || club.title || "Campus Club";
+  if ($("#clubDesc")) $("#clubDesc").textContent = club.desc || club.description || "No description provided.";
+
+  const leadershipListEl = $("#leadershipList");
+  if (leadershipListEl) {
+    leadershipListEl.innerHTML = `
+      <li><strong>Club Leader:</strong> <span>${esc(club.leader?.name || "Not Assigned")} (${esc(club.leader?.email || "N/A")})</span></li>
+      <li><strong>Contact Phone:</strong> <span>${esc(club.contactPhone || "N/A")}</span></li>
+      <li><strong>Members Count:</strong> <span>${memberCount} Active</span></li>
+    `;
+  }
+
+  const waLinkEl = $("#whatsappLink");
+  const qrContainer = $("#qrContainer");
+  if (waLinkEl) waLinkEl.hidden = true;
+  if (qrContainer) {
+    qrContainer.innerHTML = `<p style="font-size:13px; color:#94a3b8; padding:24px 0;">No WhatsApp invite link available yet.</p>`;
+  }
+
+  const metaGrid = $("#clubMetaGrid");
+  if (metaGrid) metaGrid.hidden = false;
+
+  paintDemoMembership();
+  refreshIcons();
+  mountDemoBanner();
+}
+
+/** Demo membership button: joined (sample) or a local request→pending→cancel flow. */
+function paintDemoMembership() {
+  const btn = $("#joinRequestBtn");
+  const cancelBtn = $("#cancelRequestBtn");
+  if (!btn) return;
+  if (cancelBtn) cancelBtn.hidden = true;
+
+  const joined = demoJoinedClubIds().includes(currentClubId);
+  if (joined) {
+    btn.textContent = "✓ Member of this Club";
+    btn.className = "btn-action btn-joined";
+    btn.disabled = true;
+    btn.onclick = null;
+    return;
+  }
+
+  btn.textContent = "Request to Join Club";
+  btn.className = "btn-action";
+  btn.disabled = false;
+  btn.onclick = () => {
+    btn.textContent = "Join Request Pending Approval...";
+    btn.className = "btn-action btn-pending";
+    btn.disabled = true;
+    btn.onclick = null;
+    showToast(toastEl, "Join request sent! Awaiting admin approval.");
+    if (cancelBtn) {
+      cancelBtn.hidden = false;
+      cancelBtn.disabled = false;
+      cancelBtn.onclick = () => {
+        cancelBtn.hidden = true;
+        paintDemoMembership();
+        showToast(toastEl, "Join request cancelled.");
+      };
+    }
+  };
 }
 
 async function fetchClubDetails() {

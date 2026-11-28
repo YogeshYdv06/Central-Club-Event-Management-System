@@ -18,6 +18,7 @@ import {
   USER_KEY, esc, initThemeToggle, showToast, sanitizeCsvCell
 } from "./utils.js";
 import { YEAR_LABELS } from "./student-lookup.js";
+import { isDemoMode } from "./demo.js?v=20261127a";
 
 const $ = (id) => document.getElementById(id);
 const toastEl = $("toast");
@@ -36,7 +37,8 @@ initThemeToggle("theme");
 
 onAuthStateChanged(auth, async (user) => {
   if (!user) {
-    window.location.replace("index.html");
+    // Demo mode is student-only — send visitors back to the demo dashboard.
+    window.location.replace(isDemoMode() ? "Dashboard.html" : "index.html");
     return;
   }
   me = user;
