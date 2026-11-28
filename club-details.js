@@ -26,7 +26,7 @@ import {
   demoClubs,
   demoJoinedClubIds,
   mountDemoBanner
-} from "./demo.js?v=20261127a";
+} from "./demo.js?v=20261127b";
 
 const $ = (s) => document.querySelector(s);
 const toastEl = $("#toast");

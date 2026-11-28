@@ -42,7 +42,7 @@ import {
   demoCerts,
   mountDemoBanner,
   exitDemo
-} from "./demo.js?v=20261127a";
+} from "./demo.js?v=20261127b";
 
 const $ = (id) => document.getElementById(id);
 const toastEl = $("toast");

@@ -43,7 +43,7 @@ import {
   demoStats,
   mountDemoBanner,
   exitDemo
-} from "./demo.js?v=20261127a";
+} from "./demo.js?v=20261127b";
 
 
 /* ---------- state ---------- */
