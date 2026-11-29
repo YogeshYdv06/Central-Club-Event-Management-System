@@ -19,7 +19,11 @@ import {
 
 import { auth, db, checkIsAdmin } from "./firebase-init.js";
 import { ensureStudentProfile } from "./student-profile.js";
-import { toggleEventRsvp, rsvpErrorMessage } from "./rsvp-client.js?v=20261116c";
+import {
+  toggleEventRsvp,
+  rsvpErrorMessage,
+  autoClaimWaitlistSpots
+} from "./rsvp-client.js?v=20261127c";
 import {
   isDemoMode,
   clearDemoMode,
@@ -134,6 +138,21 @@ function stopLiveData() {
 /* ---------- authentication ---------- */
 
 updateGreetingPrefix();
+
+// Waitlist auto-claim sweep: while a student sits here, any freed seat on an
+// event they're waiting for is claimed within ~30s (then refresh the page so
+// the cards show the new registration).
+setInterval(async () => {
+  if (isDemoMode() || !me) return;
+  try {
+    const claimed = await autoClaimWaitlistSpots();
+    if (!claimed.length) return;
+    notify("A spot opened — you're registered! Refreshing…", "success");
+    setTimeout(() => window.location.reload(), 1600);
+  } catch (err) {
+    console.warn("Waitlist auto-claim:", err);
+  }
+}, 30000);
 
 /**
  * Demo mode: render the dashboard from in-memory sample data without any
@@ -724,7 +743,10 @@ document.addEventListener("click", async (ev) => {
   const cap = Number(eventObj?.capacity) || 0;
 
   if (!going && cap > 0 && goingCountFor(eventObj) >= cap) {
-    notify("Sorry, this event is now full.", "error");
+    notify(
+      "This event is full — open it from the Events page to join the waitlist.",
+      "error"
+    );
     return;
   }
 

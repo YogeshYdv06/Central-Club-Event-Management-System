@@ -80,6 +80,31 @@ python3 preview-server.py 8000
 # /events-admin  -> events.html
 ```
 
+## Waitlist (auto-promotion) & venue QR check-in
+
+**Waitlist** — when an event is at capacity the card/button offers *Join
+Waitlist* instead of a dead end. The entry lives in `events/{id}/waitlist/{uid}`
+(ordered by `joinedAt`). Every portal page the student has open polls every 30s
+(and on tab focus); the first free seat is claimed by `claimWaitlistSpot()` —
+one transaction that creates the RSVP through the ordinary paired-counter rules
+and deletes the waitlist entry, so capacity is still enforced by
+`firestore.rules` exactly as before. Cancelling an RSVP therefore promotes the
+next waiting student automatically as soon as their page notices.
+
+**Venue QR check-in** — admins press *Check-in QR* on an event row to project a
+QR code pointing at `event-details.html?id=…&checkin=CODE` (the code is minted
+when the event is posted; `checkinCode` is validated by the rules against the
+event document). An RSVP'd student scans it with their phone camera, signs in
+once — the link survives sign-in through the `?next=` return path — and their
+check-in lands in `events/{id}/checkins/{uid}`. The modal shows a live roster
+and a one-click **Issue certificates** button that writes each attendee's
+`users/{uid}/certificates` document (deterministic id `ev-{event}-{uid}`, so
+re-running is idempotent) plus their credit totals.
+
+Both features only *add* two subcollections to `firestore.rules`; the RSVP /
+capacity rules are untouched. Rule tests live in `tests/firestore.rules.test.js`
+(`npm run test:rules`, requires Java).
+
 ## Setup
 
 1. Create a Firebase project, enable **Google** sign-in under Authentication

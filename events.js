@@ -11,6 +11,7 @@ import {
   collectionGroup,
   doc,
   addDoc,
+  setDoc,
   updateDoc,
   deleteDoc,
   deleteField,
@@ -18,11 +19,18 @@ import {
   onSnapshot,
   query,
   orderBy,
-  serverTimestamp
+  serverTimestamp,
+  where
 } from "https://www.gstatic.com/firebasejs/13.2.0/firebase-firestore.js";
 import { onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/13.2.0/firebase-auth.js";
 import { loadStudentProfiles, findProfile, yearLabel } from "./student-lookup.js";
-import { toggleEventRsvp, rsvpErrorMessage } from "./rsvp-client.js?v=20261116c";
+import {
+  toggleEventRsvp,
+  rsvpErrorMessage,
+  joinWaitlist,
+  leaveWaitlist,
+  autoClaimWaitlistSpots
+} from "./rsvp-client.js?v=20261127c";
 import {
   isDemoMode,
   clearDemoMode,
@@ -71,6 +79,9 @@ let profilesLoaded = false;
 let eventsUnsub = null;
 let adminRsvpUnsub = null;
 let rsvpUnsubs = {};
+let myWaitlist = new Set(); // event ids the student is waiting on
+let waitlistUnsub = null;
+let waitlistPoll = null;
 let studentCat = "all"; // student: category filter
 let onlyMineStudent = false; // student: "My Registrations" toggle from user menu
 let adminFilter = "upcoming"; // admin: upcoming | mine | past | all
@@ -217,6 +228,14 @@ function cleanupListeners() {
     try { adminRsvpUnsub(); } catch { /* ignore */ }
     adminRsvpUnsub = null;
   }
+  if (waitlistUnsub) {
+    try { waitlistUnsub(); } catch { /* ignore */ }
+    waitlistUnsub = null;
+  }
+  if (waitlistPoll) {
+    clearInterval(waitlistPoll);
+    waitlistPoll = null;
+  }
   Object.values(rsvpUnsubs).forEach((unsub) => {
     try { unsub(); } catch { /* ignore */ }
   });
@@ -291,6 +310,47 @@ function startListeners() {
     },
     (err) => onError(err, "evGrid")
   );
+
+  // Live view of MY waitlist entries (collection-group, self only).
+  try {
+    waitlistUnsub = onSnapshot(
+      query(collectionGroup(db, "waitlist"), where("uid", "==", me?.uid || "___none___")),
+      (snap) => {
+        myWaitlist = new Set();
+        snap.forEach((d) => {
+          const eid = d.ref.parent?.parent?.id;
+          if (eid) myWaitlist.add(eid);
+        });
+        renderStudent();
+      },
+      (err) => console.warn("Waitlist read warning:", err)
+    );
+  } catch (err) {
+    console.warn("Waitlist listener unavailable:", err);
+  }
+
+  // Auto-claim: if a seat opens while someone waits, claim it within ~30s.
+  const runClaim = async () => {
+    if (isDemoMode() || !me || isAdmin) return;
+    try {
+      const claimed = await autoClaimWaitlistSpots();
+      if (!claimed.length) return;
+      const titles = claimed
+        .map((id) => events.find((e) => e.id === id)?.title)
+        .filter(Boolean);
+      toast(
+        titles.length
+          ? `A spot opened — you're registered for ${titles[0]}! 🎉`
+          : "A spot opened — you're registered! 🎉"
+      );
+    } catch (err) {
+      console.warn("Waitlist auto-claim:", err);
+    }
+  };
+  waitlistPoll = setInterval(runClaim, 30000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) runClaim();
+  });
 }
 
 function onError(err, targetId) {
@@ -402,7 +462,8 @@ function renderStudent() {
         capacity: ev.capacity,
         mine: isMine(ev.id),
         past: (ev.date || "") < today,
-        busy: inFlightRsvps.has(ev.id)
+        busy: inFlightRsvps.has(ev.id),
+        waitlisted: myWaitlist.has(ev.id)
       })
     )
     .join("");
@@ -769,6 +830,7 @@ function adminCard(ev, today) {
     `</div><div class="acts">` +
     `<a class="linkbtn" href="event-details.html?id=${encodeURIComponent(ev.id)}">Event Details</a>` +
     `<button class="linkbtn" type="button" data-att="${esc(ev.id)}">${open ? "Hide attendees" : "View attendees"}</button>` +
+    `<button class="linkbtn" type="button" data-checkin="${esc(ev.id)}">Check-in QR</button>` +
     (going ? `<button class="btn ghost sm" type="button" data-csv="${esc(ev.id)}">Download CSV</button>` : "") +
     (own
       ? `<button class="btn ghost sm" type="button" data-edit="${esc(ev.id)}">Edit</button>` +
@@ -777,6 +839,233 @@ function adminCard(ev, today) {
     `${rsvpBtn}</div></div>${att}</article>`
   );
 }
+
+/* ---------- QR check-in (admin) ---------- */
+
+/** 12-hex venue code — 48 bits, enough to stop casual URL guessing. */
+function newCheckinCode() {
+  const bytes = new Uint8Array(6);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+let ciUnsub = null;
+let ciEvent = null;
+
+/** Lazily load the QR encoder (CDN) with a plain-URL fallback. */
+function ensureQrLib() {
+  if (window.QRCode && typeof window.QRCode.toDataURL === "function") {
+    return Promise.resolve(window.QRCode);
+  }
+  return new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = "https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js";
+    s.onload = () =>
+      window.QRCode && typeof window.QRCode.toDataURL === "function"
+        ? resolve(window.QRCode)
+        : reject(new Error("QR encoder unavailable"));
+    s.onerror = () => reject(new Error("QR encoder failed to load"));
+    document.head.appendChild(s);
+  });
+}
+
+function renderCiQr(url) {
+  const img = $("ciQr");
+  const fallback = $("ciQrFallback");
+  if (!img || !fallback) return;
+  ensureQrLib()
+    .then((Q) =>
+      Q.toDataURL(url, {
+        width: 280,
+        margin: 1,
+        color: { dark: "#0f172a", light: "#ffffff" }
+      })
+    )
+    .then((dataUrl) => {
+      img.src = dataUrl;
+      img.hidden = false;
+      fallback.hidden = true;
+    })
+    .catch(() => {
+      // Offline / CDN blocked — the link itself still works.
+      img.hidden = true;
+      fallback.hidden = false;
+      fallback.textContent = url;
+    });
+}
+
+async function openCheckinModal(id) {
+  const evObj = events.find((e) => e.id === id);
+  const modal = $("checkinModal");
+  if (!evObj || !modal) return;
+  ciEvent = evObj;
+  modal.hidden = false;
+  if ($("ciTitle")) $("ciTitle").textContent = evObj.title || "Event";
+
+  // Events posted before this feature have no code yet — mint one now
+  // (rules only let the event's creator admin update the document).
+  if (!evObj.checkinCode) {
+    try {
+      const code = newCheckinCode();
+      await updateDoc(doc(db, "events", id), { checkinCode: code });
+      evObj.checkinCode = code;
+    } catch (error) {
+      console.error("checkinCode:", error);
+      toast("Only the event creator can enable check-in for this event.");
+      modal.hidden = true;
+      return;
+    }
+  }
+
+  const url =
+    `${location.origin}/event-details.html?id=${encodeURIComponent(id)}` +
+    `&checkin=${encodeURIComponent(evObj.checkinCode)}`;
+  if ($("ciUrl")) $("ciUrl").value = url;
+  renderCiQr(url);
+
+  // Live roster of who has scanned in.
+  if (ciUnsub) {
+    try { ciUnsub(); } catch { /* ignore */ }
+    ciUnsub = null;
+  }
+  ciUnsub = onSnapshot(
+    collection(db, "events", id, "checkins"),
+    (snap) => {
+      const list = $("ciRoster");
+      const countEl = $("ciCount");
+      const issueBtn = $("ciIssueBtn");
+      const rows = snap.docs.map((d) => ({ uid: d.id, ...d.data() }));
+      if (countEl) countEl.textContent = String(rows.length);
+      if (issueBtn) {
+        issueBtn.disabled = rows.length === 0;
+        issueBtn.textContent = `Issue certificates (${rows.length})`;
+      }
+      if (list) {
+        list.innerHTML = rows.length
+          ? rows
+              .map(
+                (r) =>
+                  `<li><b>${esc(r.name || "Student")}</b> <small>${esc(r.email || "")}</small></li>`
+              )
+              .join("")
+          : '<li class="ci-empty">No check-ins yet — display this QR at the venue.</li>';
+      }
+    },
+    (err) => console.warn("Check-in roster warning:", err)
+  );
+}
+
+function closeCheckinModal() {
+  const modal = $("checkinModal");
+  if (modal) modal.hidden = true;
+  if (ciUnsub) {
+    try { ciUnsub(); } catch { /* ignore */ }
+    ciUnsub = null;
+  }
+  ciEvent = null;
+}
+
+$("checkinModal")?.addEventListener("click", (e) => {
+  if (e.target === $("checkinModal") || e.target.closest("[data-close-ci]")) {
+    closeCheckinModal();
+  }
+});
+
+$("ciCopy")?.addEventListener("click", async () => {
+  const url = $("ciUrl")?.value || "";
+  if (!url) return;
+  try {
+    await navigator.clipboard.writeText(url);
+    toast("Check-in link copied");
+  } catch {
+    $("ciUrl")?.select();
+    toast("Press Ctrl+C to copy the link");
+  }
+});
+
+/** One click issues a certificate (and credits) to everyone checked in. */
+async function issueCheckinCertificates() {
+  if (!ciEvent) return;
+  const credits = Math.max(0, parseInt($("ciCredits")?.value, 10) || 0);
+  const btn = $("ciIssueBtn");
+  let snap;
+  try {
+    snap = await getDocs(collection(db, "events", ciEvent.id, "checkins"));
+  } catch (error) {
+    console.error(error);
+    toast("Could not read the check-in list.");
+    return;
+  }
+  if (!snap.size) {
+    toast("No one has checked in yet.");
+    return;
+  }
+  if (
+    !window.confirm(
+      `Issue ${snap.size} certificate${snap.size === 1 ? "" : "s"} (${credits} credit${credits === 1 ? "" : "s"} each)?`
+    )
+  ) {
+    return;
+  }
+  if (btn) btn.disabled = true;
+  let done = 0;
+  try {
+    for (const d of snap.docs) {
+      const c = d.data() || {};
+      const uid = c.uid || d.id;
+      const certId = `ev-${ciEvent.id}-${uid}`;
+      await setDoc(
+        doc(db, "users", uid, "certificates", certId),
+        {
+          id: certId,
+          uid,
+          studentName: c.name || "",
+          studentEmail: c.email || "",
+          title: ciEvent.title || "Event Participation",
+          club: ciEvent.club || "Campus Club",
+          cat: ciEvent.cat || "General",
+          date: ciEvent.date || todayStr(),
+          credits,
+          badgeType: credits > 0 ? "credits" : "issued",
+          eventId: ciEvent.id,
+          source: "checkin",
+          issuedAt: serverTimestamp()
+        },
+        { merge: true }
+      );
+      // Keep the student's summary counters honest (mirrors certificates.js).
+      try {
+        const all = await getDocs(collection(db, "users", uid, "certificates"));
+        let total = 0;
+        let creditSum = 0;
+        all.forEach((x) => {
+          total += 1;
+          creditSum += Number(x.data().credits) || 0;
+        });
+        await updateDoc(doc(db, "users", uid), {
+          certificates: total,
+          credits: creditSum,
+          updatedAt: serverTimestamp()
+        });
+      } catch (err) {
+        console.warn("Counter sync failed:", err);
+      }
+      done += 1;
+    }
+    toast(`Issued ${done} certificate${done === 1 ? "" : "s"} 🎉`);
+  } catch (error) {
+    console.error(error);
+    toast("Could not issue certificates — check permissions.");
+  } finally {
+    if (btn && btn.isConnected) {
+      btn.disabled = false;
+      const n = $("ciCount")?.textContent || "0";
+      btn.textContent = `Issue certificates (${n})`;
+    }
+  }
+}
+
+$("ciIssueBtn")?.addEventListener("click", issueCheckinCertificates);
 
 /* admin interactions */
 $("filters")?.addEventListener("click", (ev) => {
@@ -804,6 +1093,11 @@ $("list")?.addEventListener("click", async (ev) => {
   if (btn.dataset.csv) {
     await ensureProfiles();
     downloadCsv(btn.dataset.csv);
+    return;
+  }
+
+  if (btn.dataset.checkin) {
+    openCheckinModal(btn.dataset.checkin);
     return;
   }
 
@@ -836,15 +1130,16 @@ async function toggleRsvp(id, btn) {
   if (inFlightRsvps.has(id)) return;
 
   const going = isMine(id);
+  const waitlisted = myWaitlist.has(id);
   const cap = Number(events.find((e) => e.id === id)?.capacity) || 0;
-
-  if (!going && cap > 0 && goingFor(id) >= cap) {
-    toast("This event is already full.");
-    return;
-  }
+  const full = cap > 0 && goingFor(id) >= cap;
 
   // Demo mode: flip the local RSVP only — never touch Firestore.
   if (isDemoMode()) {
+    if (!going && full) {
+      toast("This event is already full.");
+      return;
+    }
     const nowGoing = toggleDemoGoing(id);
     events = demoEvents();
     rsvps = demoRsvpsForEvents();
@@ -857,8 +1152,27 @@ async function toggleRsvp(id, btn) {
   if (btn) btn.disabled = true;
 
   try {
-    const result = await toggleEventRsvp(id);
-    toast(result.going ? "You’re registered!" : "RSVP cancelled");
+    if (going) {
+      const result = await toggleEventRsvp(id);
+      toast(result.going ? "You’re registered!" : "RSVP cancelled");
+    } else if (waitlisted) {
+      await leaveWaitlist(id);
+      myWaitlist.delete(id);
+      renderStudent();
+      toast("You left the waitlist.");
+    } else if (full) {
+      const result = await joinWaitlist(id);
+      if (!result.already) myWaitlist.add(id);
+      renderStudent();
+      toast(
+        result.already
+          ? "You’re already on the waitlist."
+          : "Event is full — added to the waitlist. A free spot will be claimed automatically."
+      );
+    } else {
+      const result = await toggleEventRsvp(id);
+      toast(result.going ? "You’re registered!" : "RSVP cancelled");
+    }
   } catch (error) {
     console.error(error);
     toast(rsvpErrorMessage(error));
@@ -972,6 +1286,8 @@ form?.addEventListener("submit", async (e) => {
         ...data,
         // Transactional RSVP counter — rules require it to start at 0.
         rsvpCount: 0,
+        // Venue QR code for door check-in (event-details.html?checkin=…).
+        checkinCode: newCheckinCode(),
         createdBy: me.uid,
         createdByName: me.displayName || me.email,
         createdAt: serverTimestamp()

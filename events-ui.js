@@ -130,7 +130,14 @@ function resolveTaglineParts(ev, cat) {
  * opts: { going, capacity, mine, past, busy }
  */
 export function eventCardHTML(ev, opts = {}) {
-  const { going = 0, capacity = 0, mine = false, past = false, busy = false } = opts;
+  const {
+    going = 0,
+    capacity = 0,
+    mine = false,
+    past = false,
+    busy = false,
+    waitlisted = false
+  } = opts;
 
   const cat = eventCategory(ev);
   const meta = catMeta(cat);
@@ -151,8 +158,14 @@ export function eventCardHTML(ev, opts = {}) {
     action = `<button class="ev-btn on" type="button" data-rsvp="${esc(ev.id)}" ${busy ? "disabled" : ""} title="Click to cancel registration">
         <i data-lucide="check"></i> Registered
       </button>`;
+  } else if (waitlisted) {
+    action = `<button class="ev-btn" type="button" data-rsvp="${esc(ev.id)}" ${busy ? "disabled" : ""} title="You're on the waitlist — a free spot will be claimed automatically. Click to leave.">
+        <i data-lucide="clock"></i> Waiting
+      </button>`;
   } else if (full) {
-    action = '<span class="ev-btn off">Full</span>';
+    action = `<button class="ev-btn" type="button" data-rsvp="${esc(ev.id)}" ${busy ? "disabled" : ""} title="Event is full — join the waitlist to claim the next free spot automatically">
+        Join Waitlist <i data-lucide="arrow-right"></i>
+      </button>`;
   } else {
     action = `<button class="ev-btn" type="button" data-rsvp="${esc(ev.id)}" ${busy ? "disabled" : ""}>
         Register <i data-lucide="arrow-right"></i>
@@ -163,7 +176,9 @@ export function eventCardHTML(ev, opts = {}) {
     ? '<span class="ev-flag past">Ended</span>'
     : mine
       ? '<span class="ev-flag">Going ✓</span>'
-      : "";
+      : waitlisted
+        ? '<span class="ev-flag">On Waitlist</span>'
+        : "";
 
   const dateText = ev.date ? fmtShortDate(ev.date) : "Date TBA";
   const timeText = ev.time ? fmtTime(ev.time) : "Time TBA";

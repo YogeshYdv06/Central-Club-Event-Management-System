@@ -16,6 +16,19 @@
   /* First-paint background while the role-specific stylesheet loads */
   body{background:#050824;color:#f1f2ff;font-family:Poppins,system-ui,sans-serif}
   #authLoading{min-height:100vh;display:grid;place-items:center;color:#a8acd8}
+  /* QR check-in modal (admin) */
+  .ci-hint{font-size:13px;color:#94a3b8;margin:0 0 12px;line-height:1.5}
+  .ci-qr{display:grid;place-items:center;min-height:120px;margin-bottom:12px}
+  .ci-qr img{width:280px;max-width:100%;border-radius:12px;background:#fff;padding:8px}
+  .ci-fallback{font-size:12px;word-break:break-all;background:#0b1020;border:1px dashed #334155;border-radius:8px;padding:10px;color:#cbd5e1}
+  .ci-urlrow{display:flex;gap:8px;align-items:stretch}
+  .ci-urlrow input{flex:1}
+  .ci-rosterhead{font-size:14px;margin:10px 0 4px;color:#cbd5e1}
+  .ci-roster{list-style:none;margin:0 0 12px;padding:0;max-height:160px;overflow:auto;border:1px solid rgba(148,163,184,.25);border-radius:8px}
+  .ci-roster li{padding:8px 12px;border-bottom:1px solid rgba(148,163,184,.15);font-size:14px;display:flex;justify-content:space-between;gap:8px}
+  .ci-roster li small{color:#94a3b8}
+  .ci-roster li.ci-empty{color:#94a3b8;justify-content:center}
+  .ci-roster li:last-child{border-bottom:none}
 </style>
 </head>
 <body>
@@ -328,10 +341,42 @@
       </div>
     </form>
   </div>
+
+  <!-- QR check-in (admins only): project the QR, watch the live roster,
+       then issue certificates to everyone who scanned in. -->
+  <div class="modal" id="checkinModal" hidden>
+    <div class="mform" aria-labelledby="ciTitle">
+      <h2 id="ciTitle">Event check-in</h2>
+      <p class="ci-hint">
+        Show this QR at the venue. Attendees scan it with their phone camera
+        (must be signed in and RSVP'd) to mark themselves checked in — then
+        issue certificates to the whole roster in one click.
+      </p>
+      <div class="ci-qr">
+        <img id="ciQr" alt="Check-in QR code" hidden>
+        <div id="ciQrFallback" class="ci-fallback" hidden></div>
+      </div>
+      <label>Check-in link
+        <div class="ci-urlrow">
+          <input id="ciUrl" readonly>
+          <button type="button" class="btn ghost" id="ciCopy">Copy</button>
+        </div>
+      </label>
+      <label>Credits per certificate
+        <input id="ciCredits" type="number" min="0" max="100" value="2">
+      </label>
+      <div class="ci-rosterhead">Checked in: <b id="ciCount">0</b></div>
+      <ul id="ciRoster" class="ci-roster"></ul>
+      <div class="btns">
+        <button type="button" class="btn ghost" data-close-ci>Close</button>
+        <button type="button" class="btn" id="ciIssueBtn" disabled>Issue certificates (0)</button>
+      </div>
+    </div>
+  </div>
 </div>
 
 <div class="toast" id="toast" role="status"></div>
 <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
-<script type="module" src="./events.js?v=20261127b"></script>
+<script type="module" src="./events.js?v=20261127c"></script>
 </body>
 </html>
