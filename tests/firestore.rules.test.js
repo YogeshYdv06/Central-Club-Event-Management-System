@@ -380,3 +380,204 @@ test('non-college account cannot create a profile with push tokens', async () =>
     })
   );
 });
+
+/* ------------------------------------------------------------------ */
+/* Waitlist (rsvp-client.js joinWaitlist / leaveWaitlist)              */
+/* ------------------------------------------------------------------ */
+
+test('student joins and leaves their own waitlist entry', async () => {
+  const db = asUser(STUDENT);
+  await assertSucceeds(
+    setDoc(doc(db, 'events', EVENT_ID, 'waitlist', STUDENT.uid), {
+      uid: STUDENT.uid,
+      name: 'Test Student',
+      joinedAt: serverTimestamp()
+    })
+  );
+  await assertSucceeds(deleteDoc(doc(db, 'events', EVENT_ID, 'waitlist', STUDENT.uid)));
+});
+
+test('waitlist entry cannot smuggle extra fields', async () => {
+  const db = asUser(STUDENT);
+  await assertFails(
+    setDoc(doc(db, 'events', EVENT_ID, 'waitlist', STUDENT.uid), {
+      uid: STUDENT.uid,
+      name: 'Test Student',
+      email: STUDENT.email,
+      joinedAt: serverTimestamp()
+    })
+  );
+});
+
+test('waitlist joinedAt must be the server clock', async () => {
+  const db = asUser(STUDENT);
+  await assertFails(
+    setDoc(doc(db, 'events', EVENT_ID, 'waitlist', STUDENT.uid), {
+      uid: STUDENT.uid,
+      name: 'Test Student',
+      joinedAt: new Date('2020-01-01T00:00:00Z')
+    })
+  );
+});
+
+test('nobody else can delete your waitlist entry', async () => {
+  await env.withSecurityRulesDisabled(async (context) => {
+    await context.firestore().doc(`events/${EVENT_ID}/waitlist/${STUDENT.uid}`).set({
+      uid: STUDENT.uid,
+      name: 'Test Student',
+      joinedAt: new Date()
+    });
+  });
+  await assertFails(
+    deleteDoc(doc(asUser(OTHER_STUDENT), 'events', EVENT_ID, 'waitlist', STUDENT.uid))
+  );
+  await assertSucceeds(
+    deleteDoc(doc(asUser(STUDENT), 'events', EVENT_ID, 'waitlist', STUDENT.uid))
+  );
+});
+
+test('non-college outsider cannot join a waitlist', async () => {
+  await assertFails(
+    setDoc(doc(asOutsider(), 'events', EVENT_ID, 'waitlist', 'outsider'), {
+      uid: 'outsider',
+      name: 'Outsider',
+      joinedAt: serverTimestamp()
+    })
+  );
+});
+
+/* ------------------------------------------------------------------ */
+/* Venue QR check-in (event-details.html?checkin=CODE)                 */
+/* ------------------------------------------------------------------ */
+
+async function seedCheckinEvent({ withCode = true, rsvpFor = [STUDENT] } = {}) {
+  await env.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await db.doc(`events/${EVENT_ID}`).set(
+      {
+        title: 'Test event',
+        date: '2099-01-01',
+        location: 'Campus',
+        capacity: 2,
+        rsvpCount: 1,
+        createdBy: ADMIN.uid,
+        ...(withCode ? { checkinCode: 'abc123' } : {})
+      },
+      { merge: true }
+    );
+    for (const u of rsvpFor) {
+      await db.doc(`events/${EVENT_ID}/rsvps/${u.uid}`).set({
+        uid: u.uid,
+        name: 'Test',
+        email: u.email,
+        photo: '',
+        createdAt: new Date()
+      });
+    }
+  });
+}
+
+function checkinPayload(user, code) {
+  return {
+    uid: user.uid,
+    name: 'Test Student',
+    email: user.email,
+    code,
+    checkedInAt: serverTimestamp()
+  };
+}
+
+test('RSVP holder checks in with the venue code', async () => {
+  await seedCheckinEvent();
+  await assertSucceeds(
+    setDoc(
+      doc(asUser(STUDENT), 'events', EVENT_ID, 'checkins', STUDENT.uid),
+      checkinPayload(STUDENT, 'abc123')
+    )
+  );
+});
+
+test('wrong venue code is rejected', async () => {
+  await seedCheckinEvent();
+  await assertFails(
+    setDoc(
+      doc(asUser(STUDENT), 'events', EVENT_ID, 'checkins', STUDENT.uid),
+      checkinPayload(STUDENT, 'nope')
+    )
+  );
+});
+
+test('check-in without an RSVP is rejected', async () => {
+  await seedCheckinEvent({ rsvpFor: [] });
+  await assertFails(
+    setDoc(
+      doc(asUser(STUDENT), 'events', EVENT_ID, 'checkins', STUDENT.uid),
+      checkinPayload(STUDENT, 'abc123')
+    )
+  );
+});
+
+test('events without a checkinCode reject check-ins', async () => {
+  await seedCheckinEvent({ withCode: false });
+  await assertFails(
+    setDoc(
+      doc(asUser(STUDENT), 'events', EVENT_ID, 'checkins', STUDENT.uid),
+      checkinPayload(STUDENT, 'abc123')
+    )
+  );
+});
+
+test('spoofed email on a check-in is rejected', async () => {
+  await seedCheckinEvent();
+  await assertFails(
+    setDoc(doc(asUser(STUDENT), 'events', EVENT_ID, 'checkins', STUDENT.uid), {
+      ...checkinPayload(STUDENT, 'abc123'),
+      email: 'someoneelse@mitsgwl.ac.in'
+    })
+  );
+});
+
+test('checking in twice is rejected (overwrite counts as update)', async () => {
+  await seedCheckinEvent();
+  await env.withSecurityRulesDisabled(async (context) => {
+    await context.firestore().doc(`events/${EVENT_ID}/checkins/${STUDENT.uid}`).set({
+      uid: STUDENT.uid,
+      name: 'x',
+      email: STUDENT.email,
+      code: 'abc123',
+      checkedInAt: new Date()
+    });
+  });
+  await assertFails(
+    setDoc(
+      doc(asUser(STUDENT), 'events', EVENT_ID, 'checkins', STUDENT.uid),
+      checkinPayload(STUDENT, 'abc123')
+    )
+  );
+});
+
+test('admin may check in without holding an RSVP', async () => {
+  await seedCheckinEvent({ rsvpFor: [] });
+  await assertSucceeds(
+    setDoc(
+      doc(asUser(ADMIN), 'events', EVENT_ID, 'checkins', ADMIN.uid),
+      checkinPayload(ADMIN, 'abc123')
+    )
+  );
+});
+
+test('other students cannot read your check-in document', async () => {
+  await seedCheckinEvent();
+  await env.withSecurityRulesDisabled(async (context) => {
+    await context.firestore().doc(`events/${EVENT_ID}/checkins/${STUDENT.uid}`).set({
+      uid: STUDENT.uid,
+      name: 'x',
+      email: STUDENT.email,
+      code: 'abc123',
+      checkedInAt: new Date()
+    });
+  });
+  await assertFails(
+    getDoc(doc(asUser(OTHER_STUDENT), 'events', EVENT_ID, 'checkins', STUDENT.uid))
+  );
+});

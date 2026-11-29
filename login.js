@@ -33,10 +33,29 @@ function store(key, value) {
 // Theme toggle
 initThemeToggle("theme");
 
+/**
+ * Same-origin return path from ?next= (used by scanned check-in links).
+ * Only relative absolute paths are honoured — never external URLs.
+ */
+function safeNextPath() {
+  try {
+    const p = new URLSearchParams(window.location.search).get("next");
+    if (p && p.startsWith("/") && !p.startsWith("//") && !p.startsWith("/\\")) {
+      return p;
+    }
+  } catch { /* ignore */ }
+  return null;
+}
+
 // Show quick shortcut only if already authenticated
 onAuthStateChanged(auth, (user) => {
   if (resumeLink) {
     resumeLink.hidden = !user;
+    const next = user && safeNextPath();
+    if (next) {
+      resumeLink.href = next;
+      resumeLink.textContent = "Continue →";
+    }
   }
 });
 
@@ -98,7 +117,10 @@ async function finalizeAuthenticatedUser(user, chosenRole) {
     })
   );
 
-  window.location.href = DASHBOARD_URL;
+  // Return to where the student came from (e.g. a scanned check-in link),
+  // otherwise land on the dashboard.
+  const next = safeNextPath();
+  window.location.href = next || DASHBOARD_URL;
 }
 
 // Handle redirect sign-in completion (used as fallback when pop-ups are blocked on top-level tabs)

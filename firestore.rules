@@ -192,12 +192,66 @@ service cloud.firestore {
               && uid == request.auth.uid
               && counterMovedWithLeave());
       }
+
+      // ------------------------------------------------------------------
+      // Waitlist — a student joins when the event is full; their own client
+      // (rsvp-client.js claimWaitlistSpot) later claims a free seat with the
+      // ordinary paired-RSVP transaction above. Additive only: nothing in
+      // the RSVP / capacity rules changes.
+      // ------------------------------------------------------------------
+      match /waitlist/{uid} {
+        // Position ordering needs the whole list; waitlist docs carry only
+        // uid + display name (no email).
+        allow read: if isCollegeUser() || isAdmin();
+        allow create: if (isCollegeUser() || isAdmin())
+          && request.auth.uid == uid
+          && request.resource.data.uid == uid
+          && request.resource.data.keys().hasOnly(['uid', 'name', 'joinedAt'])
+          && request.resource.data.joinedAt == request.time;
+        allow update: if isAdmin();
+        allow delete: if isAdmin() || (isSignedIn() && request.auth.uid == uid);
+      }
+
+      // ------------------------------------------------------------------
+      // QR check-in at the venue (event-details.html?checkin=CODE).
+      // The document carries the venue code so the rules can bind the write
+      // to the event's stored checkinCode; only the attendee themself may
+      // create their own check-in, and only while holding an RSVP.
+      // ------------------------------------------------------------------
+      function eventSnapshot() {
+        return get(/databases/$(database)/documents/events/$(eventId));
+      }
+
+      match /checkins/{uid} {
+        allow read: if isAdmin() || (isSignedIn() && request.auth.uid == uid);
+        allow create: if (isCollegeUser() || isAdmin())
+          && request.auth.uid == uid
+          && request.resource.data.uid == uid
+          && request.resource.data.email == userEmail()
+          && request.resource.data.keys()
+               .hasOnly(['uid', 'name', 'email', 'code', 'checkedInAt'])
+          && request.resource.data.checkedInAt == request.time
+          && eventSnapshot().data.keys().hasAny(['checkinCode'])
+          && eventSnapshot().data.get('checkinCode', '') != ''
+          && request.resource.data.code
+               == eventSnapshot().data.get('checkinCode', '')
+          && (isAdmin()
+              || exists(/databases/$(database)/documents/events/$(eventId)/rsvps/$(request.auth.uid)));
+        allow update: if isAdmin();
+        allow delete: if isAdmin();
+      }
     }
 
     // Collection group query for RSVPs.
     // Needed by the dashboard and the admin attendee lists.
     match /{path=**}/rsvps/{uid} {
       allow read: if isCollegeUser() || isAdmin();
+    }
+
+    // Collection group query for waitlist entries — "which events am I
+    // waiting on?" powers the auto-claim sweep in rsvp-client.js.
+    match /{path=**}/waitlist/{uid} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin());
     }
 
     // Collection group query for club members.

@@ -17,11 +17,15 @@
 //   • the resulting count may never exceed `capacity` (0 = unlimited).
 import {
   collection,
+  collectionGroup,
   doc,
+  getDocs,
+  query,
   runTransaction,
-  serverTimestamp
+  serverTimestamp,
+  where
 } from "https://www.gstatic.com/firebasejs/13.2.0/firebase-firestore.js";
-import { auth, db } from "./firebase-init.js";
+import { auth, db, checkIsAdmin } from "./firebase-init.js";
 import { todayStr } from "./utils.js";
 
 /** Stable error codes so every page can show the same message. */
@@ -30,7 +34,13 @@ export const RSVP_ERRORS = {
   ENDED: "rsvp/ended",
   MISSING: "rsvp/not-found",
   AUTH: "rsvp/unauthenticated",
-  CONFLICT: "rsvp/conflict"
+  CONFLICT: "rsvp/conflict",
+  WAITING: "waitlist/already-waiting",
+  NOT_WAITING: "waitlist/not-waiting",
+  ALREADY_IN: "rsvp/already-in",
+  CHECKIN_INVALID: "checkin/invalid",
+  CHECKIN_ALREADY: "checkin/already",
+  CHECKIN_NO_RSVP: "checkin/no-rsvp"
 };
 
 function rsvpError(code, message) {
@@ -47,6 +57,11 @@ export function rsvpErrorMessage(error) {
   if (code === RSVP_ERRORS.MISSING) return "This event no longer exists.";
   if (code === RSVP_ERRORS.AUTH) return "Sign in to register.";
   if (code === RSVP_ERRORS.CONFLICT) return "Your RSVP changed in another tab. Please try again.";
+  if (code === RSVP_ERRORS.ALREADY_IN) return "You’re already registered for this event.";
+  if (code === RSVP_ERRORS.NOT_WAITING) return "You’re not on this waitlist.";
+  if (code === RSVP_ERRORS.CHECKIN_INVALID) return "Invalid check-in link. Ask the organizer for a fresh QR code.";
+  if (code === RSVP_ERRORS.CHECKIN_ALREADY) return "You’re already checked in.";
+  if (code === RSVP_ERRORS.CHECKIN_NO_RSVP) return "RSVP to this event first, then check in at the venue.";
   if (code === "permission-denied") return "Only college accounts (@mitsgwl.ac.in) can RSVP to campus events.";
   if (code === "unavailable") return "You’re offline. Reconnect and try again.";
   return "Could not update your RSVP. Please try again.";
@@ -115,5 +130,218 @@ export async function toggleEventRsvp(eventId) {
     const nextCount = currentCount + 1;
     tx.update(eventRef, { rsvpCount: nextCount });
     return { going: true, count: nextCount };
+  });
+}
+
+/* ==================================================================== */
+/* Waitlist — join when full, auto-claim the next free seat             */
+/* ==================================================================== */
+
+/**
+ * Put the signed-in student on an event's waitlist.
+ * @param {string} eventId
+ * @returns {Promise<{ already: boolean }>}
+ */
+export async function joinWaitlist(eventId) {
+  const user = auth.currentUser;
+  if (!user) throw rsvpError(RSVP_ERRORS.AUTH, "Sign in to join the waitlist.");
+  if (typeof eventId !== "string" || !eventId) {
+    throw rsvpError(RSVP_ERRORS.MISSING, "A valid event ID is required.");
+  }
+
+  const email = String(user.email || "").trim().toLowerCase();
+  const eventRef = doc(db, "events", eventId);
+  const rsvpRef = doc(db, "events", eventId, "rsvps", user.uid);
+  const waitRef = doc(db, "events", eventId, "waitlist", user.uid);
+
+  return runTransaction(db, async (tx) => {
+    const eventSnap = await tx.get(eventRef);
+    if (!eventSnap.exists()) {
+      throw rsvpError(RSVP_ERRORS.MISSING, "This event no longer exists.");
+    }
+    const event = eventSnap.data() || {};
+    if (typeof event.date === "string" && event.date && event.date < todayStr()) {
+      throw rsvpError(RSVP_ERRORS.ENDED, "This event has already ended.");
+    }
+
+    const [rsvpSnap, waitSnap] = [await tx.get(rsvpRef), await tx.get(waitRef)];
+    if (rsvpSnap.exists()) {
+      throw rsvpError(RSVP_ERRORS.ALREADY_IN, "Already registered.");
+    }
+    if (waitSnap.exists()) return { already: true };
+
+    tx.set(waitRef, {
+      uid: user.uid,
+      name: String(user.displayName || email || "Student"),
+      joinedAt: serverTimestamp()
+    });
+    return { already: false };
+  });
+}
+
+/** Remove the signed-in student from an event's waitlist. */
+export async function leaveWaitlist(eventId) {
+  const user = auth.currentUser;
+  if (!user) throw rsvpError(RSVP_ERRORS.AUTH, "Sign in first.");
+  const waitRef = doc(db, "events", eventId, "waitlist", user.uid);
+
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(waitRef);
+    if (!snap.exists()) {
+      throw rsvpError(RSVP_ERRORS.NOT_WAITING, "Not on the waitlist.");
+    }
+    tx.delete(waitRef);
+    return { left: true };
+  });
+}
+
+/**
+ * Claim a free seat while waiting: one transaction creates my RSVP (paired
+ * with the ordinary +1 counter rules) and deletes my waitlist entry.
+ * Returns { claimed } — false when the event is still full or has ended.
+ */
+export async function claimWaitlistSpot(eventId) {
+  const user = auth.currentUser;
+  if (!user) throw rsvpError(RSVP_ERRORS.AUTH, "Sign in first.");
+
+  const eventRef = doc(db, "events", eventId);
+  const rsvpRef = doc(db, "events", eventId, "rsvps", user.uid);
+  const waitRef = doc(db, "events", eventId, "waitlist", user.uid);
+  const rsvpsRef = collection(db, "events", eventId, "rsvps");
+
+  return runTransaction(db, async (tx) => {
+    const [eventSnap, waitSnap, rsvpSnap] = [
+      await tx.get(eventRef),
+      await tx.get(waitRef),
+      await tx.get(rsvpRef)
+    ];
+    if (!waitSnap.exists()) return { claimed: false };
+    if (rsvpSnap.exists()) {
+      // Already registered but still waiting — clean the stale entry up.
+      tx.delete(waitRef);
+      return { claimed: false, cleaned: true };
+    }
+    if (!eventSnap.exists()) {
+      tx.delete(waitRef);
+      return { claimed: false, cleaned: true };
+    }
+    const event = eventSnap.data() || {};
+    if (typeof event.date === "string" && event.date && event.date < todayStr()) {
+      tx.delete(waitRef);
+      return { claimed: false, cleaned: true };
+    }
+
+    const hasCounter = typeof event.rsvpCount === "number";
+    const currentCount = hasCounter
+      ? Math.max(0, event.rsvpCount)
+      : (await tx.get(rsvpsRef)).size;
+    const capacity = Number(event.capacity) || 0;
+    if (capacity > 0 && currentCount >= capacity) {
+      return { claimed: false }; // still full — keep waiting
+    }
+
+    const email = String(user.email || "").trim().toLowerCase();
+    tx.set(rsvpRef, {
+      uid: user.uid,
+      name: String(user.displayName || email || "Student"),
+      email,
+      photo: String(user.photoURL || ""),
+      createdAt: serverTimestamp()
+    });
+    const nextCount = currentCount + 1;
+    if (hasCounter) tx.update(eventRef, { rsvpCount: nextCount });
+    tx.delete(waitRef);
+    return { claimed: true, count: nextCount };
+  });
+}
+
+/**
+ * Sweep every event the signed-in student is waiting on and claim any seat
+ * that has opened up. Returns the event ids that were claimed.
+ * Safe to call often (pages poll every 30s + on tab focus).
+ */
+export async function autoClaimWaitlistSpots() {
+  const user = auth.currentUser;
+  if (!user) return [];
+  let snap;
+  try {
+    snap = await getDocs(
+      query(collectionGroup(db, "waitlist"), where("uid", "==", user.uid))
+    );
+  } catch {
+    return []; // rules/network hiccup — try again next poll
+  }
+  const claimed = [];
+  for (const d of snap.docs) {
+    const eventId = d.ref.parent?.parent?.id;
+    if (!eventId) continue;
+    try {
+      const result = await claimWaitlistSpot(eventId);
+      if (result.claimed) claimed.push(eventId);
+    } catch {
+      /* full / ended / offline — keep waiting */
+    }
+  }
+  return claimed;
+}
+
+/* ==================================================================== */
+/* QR check-in at the venue                                             */
+/* ==================================================================== */
+
+/**
+ * One-shot venue check-in: validates the event's stored checkinCode, proves
+ * the student holds an RSVP, then writes their check-in document.
+ * @param {string} eventId
+ * @param {string} code — the venue code from the QR link
+ */
+export async function submitCheckin(eventId, code) {
+  const user = auth.currentUser;
+  if (!user) throw rsvpError(RSVP_ERRORS.AUTH, "Sign in to check in.");
+  if (!eventId || !code) {
+    throw rsvpError(RSVP_ERRORS.CHECKIN_INVALID, "Invalid check-in link.");
+  }
+
+  const email = String(user.email || "").trim().toLowerCase();
+  const eventRef = doc(db, "events", eventId);
+  const checkinRef = doc(db, "events", eventId, "checkins", user.uid);
+  const rsvpRef = doc(db, "events", eventId, "rsvps", user.uid);
+
+  // Admins may check in without holding an RSVP themselves.
+  let adminBypass = false;
+  try {
+    adminBypass = await checkIsAdmin(user);
+  } catch {
+    adminBypass = false;
+  }
+
+  return runTransaction(db, async (tx) => {
+    const [eventSnap, checkinSnap, rsvpSnap] = [
+      await tx.get(eventRef),
+      await tx.get(checkinRef),
+      await tx.get(rsvpRef)
+    ];
+    if (!eventSnap.exists()) {
+      throw rsvpError(RSVP_ERRORS.MISSING, "This event no longer exists.");
+    }
+    const stored = eventSnap.data().checkinCode || "";
+    if (!stored || String(stored) !== String(code)) {
+      throw rsvpError(RSVP_ERRORS.CHECKIN_INVALID, "Invalid check-in link.");
+    }
+    if (checkinSnap.exists()) {
+      throw rsvpError(RSVP_ERRORS.CHECKIN_ALREADY, "Already checked in.");
+    }
+    if (!rsvpSnap.exists() && !adminBypass) {
+      throw rsvpError(RSVP_ERRORS.CHECKIN_NO_RSVP, "RSVP first.");
+    }
+
+    tx.set(checkinRef, {
+      uid: user.uid,
+      name: String(user.displayName || email || "Student"),
+      email,
+      code: String(code),
+      checkedInAt: serverTimestamp()
+    });
+    return { ok: true };
   });
 }
