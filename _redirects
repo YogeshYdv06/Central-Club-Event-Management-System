@@ -1,0 +1,3 @@
+# Short public event links — WhatsApp/Twitter-friendly URLs that resolve to
+# the event page (event-details.html reads the id from the /e/{id} path).
+/e/*  /event-details.html?id=:splat  200

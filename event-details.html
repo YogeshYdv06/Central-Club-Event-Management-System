@@ -7,6 +7,15 @@
   <link rel="icon" type="image/png" href="assets/mits-logo.png">
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#050824">
+  <meta name="description" content="MITS Connect — discover club events at MITS, RSVP, and get reminders before they start.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="MITS Connect">
+  <meta property="og:title" content="MITS Connect — Events at MITS">
+  <meta property="og:description" content="Club events, RSVPs, certificates and venue check-ins — one portal.">
+  <meta property="og:image" content="https://sparkly-semolina-efc333.netlify.app/assets/mits-logo.png">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="MITS Connect — Events at MITS">
+  <meta name="twitter:description" content="Club events, RSVPs, certificates and venue check-ins — one portal.">
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -38,6 +47,10 @@
     .rsvp-btn.going { background: #10b981; }
     .rsvp-btn.waiting { background: #f59e0b; color: #1e293b; }
     .rsvp-btn:disabled { background: #334155; color: #94a3b8; cursor: not-allowed; }
+    .foot-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
+    .share-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+    .share-btn { background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.16); color: #e2e8f0; padding: 8px 14px; border-radius: 10px; font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: none; transition: background 0.15s; font-family: inherit; }
+    .share-btn:hover { background: rgba(255,255,255,0.12); color: #fff; }
     /* Venue check-in result card */
     .ci-result { text-align: center; padding: 40px 20px; }
     .ci-result .ci-ico { font-size: 56px; line-height: 1; margin-bottom: 12px; }
@@ -90,7 +103,14 @@
 
       <div class="footer">
         <div class="organizer" id="eventOrganizer">Posted by Mentor</div>
-        <button id="rsvpBtn" class="rsvp-btn" type="button">RSVP Now</button>
+        <div class="foot-actions">
+          <div class="share-row" id="shareRow" hidden>
+            <button id="shareBtn" class="share-btn" type="button">Share</button>
+            <a id="waShare" class="share-btn" href="#" target="_blank" rel="noopener">WhatsApp</a>
+            <button id="copyShare" class="share-btn" type="button">Copy link</button>
+          </div>
+          <button id="rsvpBtn" class="rsvp-btn" type="button">RSVP Now</button>
+        </div>
       </div>
     </div>
   </div>
@@ -114,7 +134,7 @@
       leaveWaitlist,
       claimWaitlistSpot,
       submitCheckin
-    } from "./rsvp-client.js?v=20261127c";
+    } from "./rsvp-client.js?v=20261127d";
     import { fmtDate, fmtTime, todayStr, showToast, esc } from "./utils.js";
     import {
       isDemoMode,
@@ -127,7 +147,13 @@
     } from "./demo.js?v=20261127b";
 
     const params = new URLSearchParams(window.location.search);
-    const eventId = (params.get("id") || "").trim();
+    // Accept both event-details.html?id=… and the short public /e/{id} link.
+    const pathMatch = window.location.pathname.match(/^\/e\/([^/]+)\/?$/);
+    const eventId = (
+      params.get("id") ||
+      (pathMatch ? decodeURIComponent(pathMatch[1]) : "") ||
+      ""
+    ).trim();
     const checkinCode = (params.get("checkin") || "").trim();
     const toastEl = document.getElementById("toast");
     const rsvpBtn = document.getElementById("rsvpBtn");
@@ -143,6 +169,7 @@
     let waitlistUnsub = null;
     let claimPoll = null;
     let rsvpBusy = false;
+    let publicPreview = false; // logged-out visitor on a shared link
 
     function stopListeners() {
       [eventUnsub, myRsvpUnsub, waitlistUnsub].forEach((unsub) => {
@@ -170,6 +197,36 @@
         eventData.description || "No additional details provided for this event.";
       document.getElementById("eventOrganizer").textContent =
         `Posted by: ${eventData.createdByName || "Mentor"}`;
+      wireShare();
+    }
+
+    /** Short /e/{id} share links: native sheet on mobile, WhatsApp + copy elsewhere. */
+    function wireShare() {
+      const row = document.getElementById("shareRow");
+      if (!row || !eventId || isDemoMode()) return;
+      row.hidden = false;
+      const url = new URL(`/e/${encodeURIComponent(eventId)}`, window.location.origin).href;
+      const title = eventData?.title ? `${eventData.title} — MITS Connect` : "MITS Connect";
+      const wa = document.getElementById("waShare");
+      if (wa) wa.href = `https://wa.me/?text=${encodeURIComponent(`${title} ${url}`)}`;
+      const native = document.getElementById("shareBtn");
+      if (native) {
+        if (!navigator.share) native.hidden = true; // Copy + WhatsApp still work
+        native.onclick = async () => {
+          try { await navigator.share({ title, url }); } catch { /* cancelled */ }
+        };
+      }
+      const copy = document.getElementById("copyShare");
+      if (copy) {
+        copy.onclick = async () => {
+          try {
+            await navigator.clipboard.writeText(url);
+            showToast(toastEl, "Link copied!");
+          } catch {
+            showToast(toastEl, url);
+          }
+        };
+      }
     }
 
     function paintRsvp() {
@@ -179,6 +236,13 @@
       spotsEl.textContent = cap > 0
         ? `${currentCount} / ${cap} filled`
         : `${currentCount} going`;
+
+      if (publicPreview) {
+        rsvpBtn.textContent = "Sign in to RSVP";
+        rsvpBtn.classList.remove("going", "waiting");
+        rsvpBtn.disabled = false;
+        return;
+      }
 
       const ended = (eventData.date || "") < todayStr();
       const full = cap > 0 && currentCount >= cap;
@@ -374,6 +438,35 @@
       }
     }
 
+    /* ---------- logged-out preview (shared /e/{id} links) ---------- */
+
+    function signInUrl() {
+      return `index.html?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
+    }
+
+    async function bootPublicPreview() {
+      publicPreview = true;
+      const loading = document.getElementById("loading");
+      try {
+        const snap = await getDoc(doc(db, "events", eventId));
+        if (!snap.exists()) {
+          loading.textContent = "This event does not exist or was deleted.";
+          return;
+        }
+        eventData = { id: snap.id, ...snap.data() };
+        currentCount = Math.max(0, Number(eventData.rsvpCount) || 0);
+        paintMeta();
+        loading.hidden = true;
+        document.getElementById("eventCard").hidden = false;
+        paintRsvp();
+      } catch (err) {
+        console.warn("Public preview failed:", err);
+        loading.innerHTML =
+          `This event is private or unavailable.<br>` +
+          `<a href="${signInUrl()}" style="color:#a5b4fc;font-weight:600;">Sign in to view it</a>`;
+      }
+    }
+
     onAuthStateChanged(auth, (user) => {
       stopListeners();
 
@@ -389,7 +482,13 @@
           window.location.replace(`index.html?next=${encodeURIComponent(back)}`);
           return;
         }
-        window.location.replace("index.html");
+        if (!eventId) {
+          document.getElementById("loading").textContent = "Event not found.";
+          return;
+        }
+        // Logged-out visitor on a shared link: show a read-only preview
+        // with a "Sign in to RSVP" CTA instead of bouncing to login.
+        bootPublicPreview();
         return;
       }
       clearDemoMode();
@@ -409,6 +508,10 @@
     });
 
     rsvpBtn.addEventListener("click", async () => {
+      if (publicPreview) {
+        window.location.href = signInUrl();
+        return;
+      }
       if (!currentUser || !eventId || rsvpBusy) return;
 
       const cap = Number(eventData?.capacity) || 0;

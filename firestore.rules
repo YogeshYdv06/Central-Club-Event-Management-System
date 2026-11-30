@@ -89,6 +89,24 @@ service cloud.firestore {
     // ------------------------------------------------------------------
     match /events/{eventId} {
 
+      // Visibility flag ("private event" support):
+      //   • public: true  → readable by everyone, including logged-out
+      //     visitors opening a shared link (the event-details preview);
+      //   • public: false → admins only;
+      //   • field missing → treated as visible, so legacy events keep
+      //     working until an admin's next events-page visit backfills them
+      //     with public: true (events.js does that automatically).
+      function eventVisible() {
+        return !('public' in resource.data) || resource.data.public == true;
+      }
+
+      // Same check for subcollection rules, where `resource` is the child
+      // document — reads the parent event instead (same cached get()).
+      function eventShared() {
+        return !('public' in get(/databases/$(database)/documents/events/$(eventId)).data)
+          || get(/databases/$(database)/documents/events/$(eventId)).data.public == true;
+      }
+
       function myRsvpPath() {
         return /databases/$(database)/documents/events/$(eventId)/rsvps/$(request.auth.uid);
       }
@@ -104,6 +122,7 @@ service cloud.firestore {
       // still join/leave an event.)
       function pairedCounterWrite() {
         return (isCollegeUser() || isAdmin())
+          && (isAdmin() || eventVisible())
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rsvpCount'])
           && request.resource.data.rsvpCount is int
           && request.resource.data.rsvpCount >= 0
@@ -123,10 +142,22 @@ service cloud.firestore {
             // 3. Leave: exactly -1, paired with the caller's RSVP being deleted.
             || (request.resource.data.rsvpCount == resource.data.get('rsvpCount', 1) - 1
                 && !existsAfter(myRsvpPath()))
+            // 4. Admin seat-grant: waitlist promotion writes ANOTHER student's
+            //    RSVP in the same commit, so myRsvpPath() can't pair it here.
+            //    Admins are trusted to move the counter by exactly +1 —
+            //    capacity is still enforced.
+            || (isAdmin()
+                && request.resource.data.rsvpCount == resource.data.get('rsvpCount', -1) + 1
+                && (capacityOf(resource) == 0
+                    || request.resource.data.rsvpCount <= capacityOf(resource)))
           );
       }
 
-      allow read: if isCollegeUser() || isAdmin();
+      // Split for the visibility flag: `get` also works logged-out (the
+      // event-details preview), `list` must be provable from the query —
+      // students query where("public","==",true), admins query unfiltered.
+      allow get: if isAdmin() || eventVisible();
+      allow list: if isAdmin() || (isCollegeUser() && resource.data.public == true);
       allow create: if isAdmin()
         && request.resource.data.title is string
         && request.resource.data.title.size() > 0
@@ -171,17 +202,23 @@ service cloud.firestore {
                <= eventBefore().data.get('capacity', 0);
         }
 
-        allow read: if isCollegeUser() || isAdmin();
+        // Attendee lists are gated by the parent event's visibility flag.
+        allow read: if isAdmin() || (isCollegeUser() && eventShared());
 
         // Join: your own document, your own verified email, a free seat, and the
-        // paired +1 on the parent event in the same transaction.
+        // paired +1 on the parent event in the same transaction. Admins may also
+        // write ANOTHER student's RSVP in the same commit as a waitlist
+        // promotion (adminPromoteWaitlistSpot in rsvp-client.js) — capacity
+        // (seatsLeft) and the paired counter (counterMovedWithJoin) still apply.
         allow create: if (isCollegeUser() || isAdmin())
-          && uid == request.auth.uid
           && request.resource.data.keys().hasOnly(['uid', 'name', 'email', 'photo', 'createdAt'])
-          && request.resource.data.uid == request.auth.uid
-          && request.resource.data.email == userEmail()
+          && (isAdmin() || eventShared())
           && seatsLeft()
-          && counterMovedWithJoin();
+          && counterMovedWithJoin()
+          && ((uid == request.auth.uid
+                && request.resource.data.uid == request.auth.uid
+                && request.resource.data.email == userEmail())
+              || (isAdmin() && request.resource.data.uid == uid));
 
         allow update: if isAdmin();
 
@@ -202,8 +239,8 @@ service cloud.firestore {
       match /waitlist/{uid} {
         // Position ordering needs the whole list; waitlist docs carry only
         // uid + display name (no email).
-        allow read: if isCollegeUser() || isAdmin();
-        allow create: if (isCollegeUser() || isAdmin())
+        allow read: if isAdmin() || (isCollegeUser() && eventShared());
+        allow create: if (isAdmin() || (isCollegeUser() && eventShared()))
           && request.auth.uid == uid
           && request.resource.data.uid == uid
           && request.resource.data.keys().hasOnly(['uid', 'name', 'joinedAt'])
@@ -223,7 +260,7 @@ service cloud.firestore {
       }
 
       match /checkins/{uid} {
-        allow read: if isAdmin() || (isSignedIn() && request.auth.uid == uid);
+        allow read: if isAdmin() || (isSignedIn() && request.auth.uid == uid && eventShared());
         allow create: if (isCollegeUser() || isAdmin())
           && request.auth.uid == uid
           && request.resource.data.uid == uid

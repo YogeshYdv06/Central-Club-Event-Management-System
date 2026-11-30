@@ -29,8 +29,9 @@ import {
   rsvpErrorMessage,
   joinWaitlist,
   leaveWaitlist,
-  autoClaimWaitlistSpots
-} from "./rsvp-client.js?v=20261127c";
+  autoClaimWaitlistSpots,
+  adminPromoteWaitlistSpot
+} from "./rsvp-client.js?v=20261127d";
 import {
   isDemoMode,
   clearDemoMode,
@@ -78,6 +79,8 @@ let profiles = { byUid: new Map(), byEmail: new Map() };
 let profilesLoaded = false;
 let eventsUnsub = null;
 let adminRsvpUnsub = null;
+let adminWaitlistUnsub = null;
+let waitlistCounts = {}; // eventId -> number of students waiting
 let rsvpUnsubs = {};
 let myWaitlist = new Set(); // event ids the student is waiting on
 let waitlistUnsub = null;
@@ -228,6 +231,10 @@ function cleanupListeners() {
     try { adminRsvpUnsub(); } catch { /* ignore */ }
     adminRsvpUnsub = null;
   }
+  if (adminWaitlistUnsub) {
+    try { adminWaitlistUnsub(); } catch { /* ignore */ }
+    adminWaitlistUnsub = null;
+  }
   if (waitlistUnsub) {
     try { waitlistUnsub(); } catch { /* ignore */ }
     waitlistUnsub = null;
@@ -249,10 +256,41 @@ function startListeners() {
       query(collection(db, "events"), orderBy("date")),
       (snap) => {
         events = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        // One-time backfill: events created before the visibility flag keep
+        // working because rules treat a missing `public` as visible — mirror
+        // that into the field so student queries (where public==true) see them.
+        events.forEach((ev) => {
+          if (!("public" in ev)) {
+            updateDoc(doc(db, "events", ev.id), { public: true }).catch(() => {});
+          }
+        });
         renderAdmin();
       },
       (err) => onError(err, "list")
     );
+
+    // Live waitlist counts per event → "⏳ N waiting · Promote" badge.
+    try {
+      adminWaitlistUnsub = onSnapshot(
+        collectionGroup(db, "waitlist"),
+        (snap) => {
+          const counts = {};
+          snap.forEach((d) => {
+            const parts = d.ref.path.split("/"); // events/{id}/waitlist/{uid}
+            if (parts[0] === "events" && parts[2] === "waitlist") {
+              counts[parts[1]] = (counts[parts[1]] || 0) + 1;
+            }
+          });
+          const changed =
+            JSON.stringify(counts) !== JSON.stringify(waitlistCounts);
+          waitlistCounts = counts;
+          if (changed) renderAdmin();
+        },
+        (err) => console.warn("Waitlist read warning:", err)
+      );
+    } catch (err) {
+      console.warn("Waitlist listener unavailable:", err);
+    }
 
     adminRsvpUnsub = onSnapshot(
       collectionGroup(db, "rsvps"),
@@ -280,11 +318,14 @@ function startListeners() {
     }
   }, 15000);
 
+  // Students only see events flagged public (rules make the query provable);
+  // sort client-side so no composite index is needed.
   eventsUnsub = onSnapshot(
-    query(collection(db, "events"), orderBy("date")),
+    query(collection(db, "events"), where("public", "==", true)),
     (snap) => {
       clearTimeout(loadNoticeTimer);
       events = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      events.sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
 
       const ids = new Set(events.map((e) => e.id));
       events.forEach((ev) => {
@@ -614,10 +655,20 @@ $("evGrid")?.addEventListener("click", async (ev) => {
   if (shareBtn) {
     ev.stopPropagation();
     const id = shareBtn.dataset.shareEv;
-    const url = new URL(`event-details.html?id=${encodeURIComponent(id)}`, window.location.href).href;
+    // Short public link — resolves on Netlify via the /e/* redirect.
+    const url = new URL(`/e/${encodeURIComponent(id)}`, window.location.origin).href;
+    const title = events.find((e) => e.id === id)?.title || "MITS Connect event";
+    if (navigator.share) {
+      try {
+        await navigator.share({ title, url });
+        return;
+      } catch (err) {
+        if (err && err.name === "AbortError") return; // user closed the sheet
+      }
+    }
     try {
       await navigator.clipboard.writeText(url);
-      toast("Event link copied to clipboard!");
+      toast("Event link copied — share it anywhere!");
     } catch {
       toast(url);
     }
@@ -828,6 +879,9 @@ function adminCard(ev, today) {
     `<div class="foot"><div class="count">${going} going` +
     (cap > 0 ? ` <span>/ ${cap} spots</span>` : "") +
     `</div><div class="acts">` +
+    (waitlistCounts[ev.id]
+      ? `<button class="linkbtn wl-promote" type="button" data-promote="${esc(ev.id)}" title="Move the longest-waiting student into a free seat">⏳ ${waitlistCounts[ev.id]} waiting · Promote</button>`
+      : "") +
     `<a class="linkbtn" href="event-details.html?id=${encodeURIComponent(ev.id)}">Event Details</a>` +
     `<button class="linkbtn" type="button" data-att="${esc(ev.id)}">${open ? "Hide attendees" : "View attendees"}</button>` +
     `<button class="linkbtn" type="button" data-checkin="${esc(ev.id)}">Check-in QR</button>` +
@@ -838,6 +892,28 @@ function adminCard(ev, today) {
       : "") +
     `${rsvpBtn}</div></div>${att}</article>`
   );
+}
+
+/* ---------- waitlist promotion (admin) ---------- */
+
+/** One click pulls the longest-waiting student into a free seat. */
+async function promoteWaitlist(eventId) {
+  try {
+    const result = await adminPromoteWaitlistSpot(eventId);
+    if (result.promoted) {
+      toast(`🎉 Promoted ${result.name || "a student"} off the waitlist!`);
+      return;
+    }
+    if (result.reason === "full") toast("Still no free seats — cancel an RSVP first.");
+    else if (result.reason === "empty") toast("Nobody is waiting for this event.");
+    else if (result.reason === "already") toast("That student is already registered.");
+    else if (result.reason === "legacy") {
+      toast("This event has no RSVP counter yet — ask a student to RSVP once first.");
+    } else toast("Nothing to promote.");
+  } catch (error) {
+    console.error(error);
+    toast(error?.message || "Couldn't promote — check your admin access.");
+  }
 }
 
 /* ---------- QR check-in (admin) ---------- */
@@ -1101,6 +1177,11 @@ $("list")?.addEventListener("click", async (ev) => {
     return;
   }
 
+  if (btn.dataset.promote) {
+    await promoteWaitlist(btn.dataset.promote);
+    return;
+  }
+
   if (btn.dataset.edit) {
     openEventModal(btn.dataset.edit);
     return;
@@ -1210,12 +1291,14 @@ function openEventModal(id) {
     if (f.tagline) f.tagline.value = ev.tagline || "";
     if (f.image) f.image.value = ev.image || "";
     f.desc.value = ev.description || "";
+    if (f.public) f.public.checked = ev.public !== false;
   } else {
     $("mtitle").textContent = "Post an event";
     saveBtn.textContent = "Post event";
     form.elements.date.min = todayStr();
     form.elements.cat.value = "Technical";
     form.elements.capacity.value = "100";
+    if (f.public) f.public.checked = true;
   }
 
   modal.hidden = false;
@@ -1260,6 +1343,8 @@ form?.addEventListener("submit", async (e) => {
   else if (editingId) data.tagline = "";
   if (rawImg) data.image = safeHttpUrl(rawImg);
   else if (editingId) data.image = "";
+  // Visibility flag: unchecked → admin-only (private draft).
+  data.public = f.public ? f.public.checked : true;
 
   if (!data.title || !data.date || !data.location) {
     toast("Title, date and location are required.");

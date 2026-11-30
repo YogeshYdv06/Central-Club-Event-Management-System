@@ -29,6 +29,10 @@
   .ci-roster li small{color:#94a3b8}
   .ci-roster li.ci-empty{color:#94a3b8;justify-content:center}
   .ci-roster li:last-child{border-bottom:none}
+  .public-chk{display:flex;gap:8px;align-items:flex-start;font-size:13px;color:#cbd5e1;cursor:pointer;line-height:1.45}
+  .public-chk input{margin-top:2px;accent-color:#6366f1;width:16px;height:16px}
+  .public-chk strong{color:#f8fafc}
+  .wl-promote{color:#f59e0b !important;font-weight:700}
 </style>
 </head>
 <body>
@@ -335,6 +339,10 @@
       <label>Card tagline (optional)<input name="tagline" maxlength="60" placeholder="e.g. Code • Build • Innovate (auto-picked if blank)"></label>
       <label>Cover image URL (optional)<input name="image" type="url" placeholder="https://... (leave blank for automatic category banner)"></label>
       <label>Description<textarea name="desc" rows="3" maxlength="400" placeholder="What is this event about?"></textarea></label>
+      <label class="public-chk">
+        <input type="checkbox" name="public" checked>
+        <span>Visible to everyone — uncheck to keep this event <strong>admin-only</strong> (private draft)</span>
+      </label>
       <div class="btns">
         <button type="button" class="btn ghost" data-close>Cancel</button>
         <button type="submit" class="btn" id="saveBtn">Post event</button>
@@ -377,6 +385,6 @@
 
 <div class="toast" id="toast" role="status"></div>
 <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
-<script type="module" src="./events.js?v=20261127c"></script>
+<script type="module" src="./events.js?v=20261127d"></script>
 </body>
 </html>

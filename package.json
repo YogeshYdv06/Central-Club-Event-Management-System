@@ -2,7 +2,7 @@
   "name": "mitsconnect",
   "private": true,
   "scripts": {
-    "test:rules": "firebase emulators:exec --only firestore \"node --test tests/firestore.rules.test.js\"",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-ccems \"node --test tests/firestore.rules.test.js\"",
     "reminders": "node scripts/send-reminders.mjs",
     "reminders:dry": "node scripts/send-reminders.mjs --dry-run"
   },

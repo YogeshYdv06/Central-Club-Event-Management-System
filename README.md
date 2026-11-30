@@ -102,8 +102,32 @@ and a one-click **Issue certificates** button that writes each attendee's
 re-running is idempotent) plus their credit totals.
 
 Both features only *add* two subcollections to `firestore.rules`; the RSVP /
-capacity rules are untouched. Rule tests live in `tests/firestore.rules.test.js`
-(`npm run test:rules`, requires Java).
+capacity rules were untouched by that change (later privacy/admin additions are
+documented in the next section). Rule tests live in `tests/firestore.rules.test.js`
+— 47 tests, run automatically on every PR by `.github/workflows/rules-tests.yml`
+(or locally with `npm run test:rules`, requires Java).
+
+## Sharing, privacy & admin controls
+
+- **Short share links** — every event has a public `/e/{id}` URL (Netlify
+  `_redirects` → event page). Cards and the event page share via the native
+  share sheet, WhatsApp, or copy-link. Logged-out visitors get a read-only
+  preview with a **Sign in to RSVP** CTA (the `?next=` path returns them to
+  the event after sign-in). Static Open Graph tags give shared links a card.
+- **Private events** — the post/edit form has a *Visible to everyone* checkbox
+  (default on). Unchecking writes `public: false`; rules then restrict the
+  event, its RSVPs, waitlist and check-ins to admins. Legacy events without the
+  flag stay visible and are backfilled with `public: true` the next time an
+  admin opens the Events page. Student queries use `where("public","==",true)`
+  with a client-side sort, so **no composite index is needed**.
+- **Admin waitlist controls** — the admin table shows `⏳ N waiting · Promote`
+  per event; one click pulls the longest-waiting student into a free seat (the
+  same paired-counter transaction as self-service claims; rules let admins write
+  another student's RSVP and move the counter by exactly +1 — capacity is still
+  enforced).
+- **Test notification** — Settings → Event reminders → *Send test notification*
+  proves the browser display path instantly. End-to-end FCM delivery is proven
+  when the hourly cron fires for an event inside the 2h/24h windows.
 
 ## Setup
 

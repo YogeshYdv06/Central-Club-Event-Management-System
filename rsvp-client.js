@@ -20,6 +20,8 @@ import {
   collectionGroup,
   doc,
   getDocs,
+  limit,
+  orderBy,
   query,
   runTransaction,
   serverTimestamp,
@@ -343,5 +345,78 @@ export async function submitCheckin(eventId, code) {
       checkedInAt: serverTimestamp()
     });
     return { ok: true };
+  });
+}
+
+/**
+ * ADMIN: pull the longest-waiting student into a free seat immediately
+ * (instead of waiting for their open page to auto-claim within ~30s).
+ *
+ * Same paired-counter transaction as claimWaitlistSpot, but the admin's
+ * session writes the STUDENT's RSVP — allowed by the admin branch on
+ * rsvp-create in firestore.rules, with seatsLeft() + counterMovedWithJoin()
+ * still enforcing capacity. Waitlist docs carry only {uid,name,joinedAt}, so
+ * the student's email is read from their users/{uid} profile (admin-readable).
+ *
+ * Returns { promoted, name?, reason? } where reason is
+ * "empty" | "full" | "already" | "legacy".
+ */
+export async function adminPromoteWaitlistSpot(eventId) {
+  const user = auth.currentUser;
+  if (!user) throw rsvpError(RSVP_ERRORS.AUTH, "Sign in first.");
+
+  const eventRef = doc(db, "events", eventId);
+  const waitQuery = query(
+    collection(db, "events", eventId, "waitlist"),
+    orderBy("joinedAt"),
+    limit(1)
+  );
+  const rsvpsRef = collection(db, "events", eventId, "rsvps");
+
+  return runTransaction(db, async (tx) => {
+    const [eventSnap, waitSnap] = [await tx.get(eventRef), await tx.get(waitQuery)];
+    if (waitSnap.empty) return { promoted: false, reason: "empty" };
+
+    const waitingDoc = waitSnap.docs[0];
+    const waiting = waitingDoc.data() || {};
+    const targetUid = waitingDoc.id;
+    const targetName = String(waiting.name || "a student");
+
+    const event = eventSnap.data() || {};
+    const hasCounter = typeof event.rsvpCount === "number";
+    if (!hasCounter) {
+      // paired-counter rule branch 4 can only move an EXISTING counter.
+      return { promoted: false, reason: "legacy" };
+    }
+    const currentCount = Math.max(0, event.rsvpCount);
+    const capacity = Number(event.capacity) || 0;
+    if (capacity > 0 && currentCount >= capacity) {
+      return { promoted: false, reason: "full" };
+    }
+
+    const rsvpRef = doc(db, "events", eventId, "rsvps", targetUid);
+    const [rsvpSnap, profileSnap] = [
+      await tx.get(rsvpRef),
+      await tx.get(doc(db, "users", targetUid))
+    ];
+    if (rsvpSnap.exists()) {
+      // Already registered but still waiting — clean the stale entry up.
+      tx.delete(waitingDoc.ref);
+      return { promoted: false, reason: "already", name: targetName };
+    }
+
+    const profile = profileSnap.exists() ? profileSnap.data() || {} : {};
+    const email = String(profile.email || "").trim().toLowerCase();
+
+    tx.set(rsvpRef, {
+      uid: targetUid,
+      name: targetName,
+      email,
+      photo: String(profile.photoURL || profile.photo || ""),
+      createdAt: serverTimestamp()
+    });
+    tx.update(eventRef, { rsvpCount: currentCount + 1 });
+    tx.delete(waitingDoc.ref);
+    return { promoted: true, name: targetName };
   });
 }
