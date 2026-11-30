@@ -19,6 +19,7 @@ import {
   collection,
   collectionGroup,
   doc,
+  getDoc,
   getDocs,
   limit,
   orderBy,
@@ -86,6 +87,15 @@ export async function toggleEventRsvp(eventId) {
   const rsvpRef = doc(db, "events", eventId, "rsvps", user.uid);
   const rsvpsRef = collection(db, "events", eventId, "rsvps");
 
+  // Events created before this feature have no counter. Derive the fallback
+  // count BEFORE the transaction — Transaction.get does not accept queries in
+  // the JS SDK; the first join seeds `rsvpCount` for good.
+  let legacyCount = 0;
+  const preEvent = await getDoc(eventRef);
+  if (preEvent.exists() && typeof (preEvent.data() || {}).rsvpCount !== "number") {
+    legacyCount = (await getDocs(rsvpsRef)).size;
+  }
+
   return runTransaction(db, async (tx) => {
     /* ---- all reads first (Firestore requirement), then all writes ---- */
     const eventSnap = await tx.get(eventRef);
@@ -100,12 +110,8 @@ export async function toggleEventRsvp(eventId) {
 
     const rsvpSnap = await tx.get(rsvpRef);
 
-    // Events created before this feature have no counter. Derive the count from
-    // the RSVP subcollection once; the first join seeds `rsvpCount` for good.
     const hasCounter = typeof event.rsvpCount === "number";
-    const currentCount = hasCounter
-      ? Math.max(0, event.rsvpCount)
-      : (await tx.get(rsvpsRef)).size;
+    const currentCount = hasCounter ? Math.max(0, event.rsvpCount) : legacyCount;
 
     /* ---- cancel: delete my RSVP, release the seat ---- */
     if (rsvpSnap.exists()) {
@@ -211,6 +217,14 @@ export async function claimWaitlistSpot(eventId) {
   const waitRef = doc(db, "events", eventId, "waitlist", user.uid);
   const rsvpsRef = collection(db, "events", eventId, "rsvps");
 
+  // Legacy (no-counter) seat counts resolve before the tx — Transaction.get
+  // does not accept queries in the JS SDK.
+  let legacyCount = 0;
+  const preEvent = await getDoc(eventRef);
+  if (preEvent.exists() && typeof (preEvent.data() || {}).rsvpCount !== "number") {
+    legacyCount = (await getDocs(rsvpsRef)).size;
+  }
+
   return runTransaction(db, async (tx) => {
     const [eventSnap, waitSnap, rsvpSnap] = [
       await tx.get(eventRef),
@@ -234,9 +248,7 @@ export async function claimWaitlistSpot(eventId) {
     }
 
     const hasCounter = typeof event.rsvpCount === "number";
-    const currentCount = hasCounter
-      ? Math.max(0, event.rsvpCount)
-      : (await tx.get(rsvpsRef)).size;
+    const currentCount = hasCounter ? Math.max(0, event.rsvpCount) : legacyCount;
     const capacity = Number(event.capacity) || 0;
     if (capacity > 0 && currentCount >= capacity) {
       return { claimed: false }; // still full — keep waiting
@@ -371,13 +383,18 @@ export async function adminPromoteWaitlistSpot(eventId) {
     orderBy("joinedAt"),
     limit(1)
   );
-  const rsvpsRef = collection(db, "events", eventId, "rsvps");
+
+  // First waiting student resolves BEFORE the transaction — Transaction.get
+  // does not accept queries in the JS SDK.
+  const waitSnap = await getDocs(waitQuery);
+  if (waitSnap.empty) return { promoted: false, reason: "empty" };
+  const waitingDoc = waitSnap.docs[0];
 
   return runTransaction(db, async (tx) => {
-    const [eventSnap, waitSnap] = [await tx.get(eventRef), await tx.get(waitQuery)];
-    if (waitSnap.empty) return { promoted: false, reason: "empty" };
+    const eventSnap = await tx.get(eventRef);
+    const stillWaiting = await tx.get(waitingDoc.ref);
+    if (!stillWaiting.exists()) return { promoted: false, reason: "empty" };
 
-    const waitingDoc = waitSnap.docs[0];
     const waiting = waitingDoc.data() || {};
     const targetUid = waitingDoc.id;
     const targetName = String(waiting.name || "a student");

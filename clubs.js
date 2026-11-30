@@ -12,12 +12,14 @@ import {
   doc,
   getDoc,
   getDocs,
+  query,
   setDoc,
   updateDoc,
   deleteDoc,
   increment,
   arrayUnion,
-  serverTimestamp
+  serverTimestamp,
+  where
 } from "https://www.gstatic.com/firebasejs/13.2.0/firebase-firestore.js";
 import { onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/13.2.0/firebase-auth.js";
 import { loadStudentProfiles, findProfile, yearLabel } from "./student-lookup.js";
@@ -182,9 +184,12 @@ async function loadClubsAndStats() {
     if (isAdmin) await loadPendingCounts();
 
     // Load the student's RSVP count for the statistics rail (best effort).
+    // Own entries only — that's all the rules expose to students now.
     let rsvpCount = 0;
     try {
-      const rsvpSnap = await getDocs(collectionGroup(db, "rsvps"));
+      const rsvpSnap = await getDocs(
+        query(collectionGroup(db, "rsvps"), where("uid", "==", currentUser.uid))
+      );
       rsvpSnap.forEach((d) => {
         if (d.id === currentUser.uid) rsvpCount += 1;
       });

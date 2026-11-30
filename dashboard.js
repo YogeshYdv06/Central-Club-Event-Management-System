@@ -324,10 +324,11 @@ function startLiveData() {
     )
   );
 
-  // 2. Live RSVPs
+  // 2. Live RSVPs — own entries only (rules tightened to self-or-admin for
+  //    students; counts come from the event's rsvpCount counter anyway).
   unsubs.push(
     onSnapshot(
-      collectionGroup(db, "rsvps"),
+      query(collectionGroup(db, "rsvps"), where("uid", "==", me?.uid || "___none___")),
       (snap) => {
         const map = {};
         snap.forEach((d) => {

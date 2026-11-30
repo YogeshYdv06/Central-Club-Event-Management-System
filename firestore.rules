@@ -282,9 +282,12 @@ service cloud.firestore {
     }
 
     // Collection group query for RSVPs.
-    // Needed by the dashboard and the admin attendee lists.
+    // Students read only their OWN entries (dashboard "my events", club
+    // stats); admins read everything for attendee management. Direct reads
+    // of other attendees stay governed by the per-event rule above — public
+    // events only, so private attendee lists don't leak.
     match /{path=**}/rsvps/{uid} {
-      allow read: if isCollegeUser() || isAdmin();
+      allow read: if isAdmin() || (isCollegeUser() && request.auth.uid == uid);
     }
 
     // Collection group query for waitlist entries — "which events am I

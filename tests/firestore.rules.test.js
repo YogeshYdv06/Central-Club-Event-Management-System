@@ -91,16 +91,24 @@ function toggleRsvp(db, eventId, user) {
   const eventRef = doc(db, 'events', eventId);
   const rsvpRef = doc(db, 'events', eventId, 'rsvps', user.uid);
 
-  return runTransaction(db, async (tx) => {
-    const eventSnap = await tx.get(eventRef);
-    if (!eventSnap.exists()) throw new Error('missing-event');
-    const event = eventSnap.data();
+  // Legacy (no-counter) events: Transaction.get doesn't accept queries in
+  // this SDK build — resolve the fallback count before starting the tx.
+  let legacyCount = 0;
 
-    const rsvpSnap = await tx.get(rsvpRef);
-    const hasCounter = typeof event.rsvpCount === 'number';
-    const count = hasCounter
-      ? Math.max(0, event.rsvpCount)
-      : (await tx.get(collection(db, 'events', eventId, 'rsvps'))).size;
+  return (async () => {
+    const pre = await getDoc(eventRef);
+    if (pre.exists() && typeof pre.data().rsvpCount !== 'number') {
+      legacyCount = (await getDocs(collection(db, 'events', eventId, 'rsvps'))).size;
+    }
+
+    return runTransaction(db, async (tx) => {
+      const eventSnap = await tx.get(eventRef);
+      if (!eventSnap.exists()) throw new Error('missing-event');
+      const event = eventSnap.data();
+
+      const rsvpSnap = await tx.get(rsvpRef);
+      const hasCounter = typeof event.rsvpCount === 'number';
+      const count = hasCounter ? Math.max(0, event.rsvpCount) : legacyCount;
 
     if (rsvpSnap.exists()) {
       const next = Math.max(0, count - 1);
@@ -112,10 +120,11 @@ function toggleRsvp(db, eventId, user) {
     const capacity = Number(event.capacity) || 0;
     if (capacity > 0 && count >= capacity) throw new Error('full');
 
-    tx.set(rsvpRef, rsvpPayload(user));
-    tx.update(eventRef, { rsvpCount: count + 1 });
-    return { going: true, count: count + 1 };
-  });
+      tx.set(rsvpRef, rsvpPayload(user));
+      tx.update(eventRef, { rsvpCount: count + 1 });
+      return { going: true, count: count + 1 };
+    });
+  })();
 }
 
 /** Batched (non-transactional) variant used to attempt rule bypasses. */
@@ -664,10 +673,12 @@ test('attendee lists of a private event are admin-only', async () => {
   await env.withSecurityRulesDisabled(async (context) => {
     const db = context.firestore();
     await db.doc(`events/${EVENT_ID}`).set({ public: false }, { merge: true });
-    await db.doc(`events/${EVENT_ID}/rsvps/${STUDENT.uid}`).set({
-      uid: STUDENT.uid,
-      name: 'Test',
-      email: STUDENT.email,
+    // Someone ELSE's RSVP — a student may always read their own document
+    // (collection-group self rule), so the leak test needs another attendee.
+    await db.doc(`events/${EVENT_ID}/rsvps/${OTHER_STUDENT.uid}`).set({
+      uid: OTHER_STUDENT.uid,
+      name: 'Other Attendee',
+      email: OTHER_STUDENT.email,
       photo: '',
       createdAt: new Date()
     });
@@ -712,12 +723,13 @@ test('admin can grant a seat to another student (paired +1 in one commit)', asyn
 });
 
 test('a student cannot RSVP on behalf of someone else', async () => {
+  const db = asUser(STUDENT);
   await assertFails(
-    runTransaction(asUser(STUDENT), async (tx) => {
-      const eventRef = doc(asUser(STUDENT), 'events', EVENT_ID);
+    runTransaction(db, async (tx) => {
+      const eventRef = doc(db, 'events', EVENT_ID);
       const snap = await tx.get(eventRef);
       tx.set(
-        doc(asUser(STUDENT), 'events', EVENT_ID, 'rsvps', OTHER_STUDENT.uid),
+        doc(db, 'events', EVENT_ID, 'rsvps', OTHER_STUDENT.uid),
         rsvpPayload(OTHER_STUDENT)
       );
       tx.update(eventRef, { rsvpCount: (snap.data().rsvpCount || 0) + 1 });
