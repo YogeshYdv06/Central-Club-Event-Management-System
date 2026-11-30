@@ -27,4 +27,13 @@ jobs:
         run: node --check tests/firestore.rules.test.js
 
       - name: Run Firestore rules tests (emulator)
-        run: npx firebase emulators:exec --only firestore --project demo-ccems "node --test tests/firestore.rules.test.js"
+        run: |
+          npx firebase emulators:exec --only firestore --project demo-ccems "node --test --test-reporter=spec tests/firestore.rules.test.js" 2>&1 | tee rules-out.txt
+          status=${PIPESTATUS[0]}
+          {
+            echo "### Rules tests (exit ${status})"
+            echo '```'
+            tail -c 20000 rules-out.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "${status}"
