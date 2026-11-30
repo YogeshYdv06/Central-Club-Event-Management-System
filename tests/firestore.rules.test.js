@@ -19,8 +19,11 @@ const {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
+  query,
   setDoc,
   updateDoc,
+  where,
   runTransaction,
   writeBatch,
   serverTimestamp
@@ -88,16 +91,24 @@ function toggleRsvp(db, eventId, user) {
   const eventRef = doc(db, 'events', eventId);
   const rsvpRef = doc(db, 'events', eventId, 'rsvps', user.uid);
 
-  return runTransaction(db, async (tx) => {
-    const eventSnap = await tx.get(eventRef);
-    if (!eventSnap.exists()) throw new Error('missing-event');
-    const event = eventSnap.data();
+  // Legacy (no-counter) events: Transaction.get doesn't accept queries in
+  // this SDK build — resolve the fallback count before starting the tx.
+  let legacyCount = 0;
 
-    const rsvpSnap = await tx.get(rsvpRef);
-    const hasCounter = typeof event.rsvpCount === 'number';
-    const count = hasCounter
-      ? Math.max(0, event.rsvpCount)
-      : (await tx.get(collection(db, 'events', eventId, 'rsvps'))).size;
+  return (async () => {
+    const pre = await getDoc(eventRef);
+    if (pre.exists() && typeof pre.data().rsvpCount !== 'number') {
+      legacyCount = (await getDocs(collection(db, 'events', eventId, 'rsvps'))).size;
+    }
+
+    return runTransaction(db, async (tx) => {
+      const eventSnap = await tx.get(eventRef);
+      if (!eventSnap.exists()) throw new Error('missing-event');
+      const event = eventSnap.data();
+
+      const rsvpSnap = await tx.get(rsvpRef);
+      const hasCounter = typeof event.rsvpCount === 'number';
+      const count = hasCounter ? Math.max(0, event.rsvpCount) : legacyCount;
 
     if (rsvpSnap.exists()) {
       const next = Math.max(0, count - 1);
@@ -109,10 +120,11 @@ function toggleRsvp(db, eventId, user) {
     const capacity = Number(event.capacity) || 0;
     if (capacity > 0 && count >= capacity) throw new Error('full');
 
-    tx.set(rsvpRef, rsvpPayload(user));
-    tx.update(eventRef, { rsvpCount: count + 1 });
-    return { going: true, count: count + 1 };
-  });
+      tx.set(rsvpRef, rsvpPayload(user));
+      tx.update(eventRef, { rsvpCount: count + 1 });
+      return { going: true, count: count + 1 };
+    });
+  })();
 }
 
 /** Batched (non-transactional) variant used to attempt rule bypasses. */
@@ -580,4 +592,177 @@ test('other students cannot read your check-in document', async () => {
   await assertFails(
     getDoc(doc(asUser(OTHER_STUDENT), 'events', EVENT_ID, 'checkins', STUDENT.uid))
   );
+});
+
+/* ------------------------------------------------------------------ */
+/* Visibility flag — public events vs admin-only (private) drafts      */
+/* ------------------------------------------------------------------ */
+
+function asAdmin() {
+  return env
+    .authenticatedContext(ADMIN.uid, { email: ADMIN.email, email_verified: true })
+    .firestore();
+}
+
+function asVisitor() {
+  return env.unauthenticatedContext().firestore();
+}
+
+async function seedPublic(value) {
+  await env.withSecurityRulesDisabled(async (context) => {
+    await context
+      .firestore()
+      .doc(`events/${EVENT_ID}`)
+      .set({ public: value }, { merge: true });
+  });
+}
+
+test('signed-out visitors can open a public event (shared-link preview)', async () => {
+  await seedPublic(true);
+  await assertSucceeds(getDoc(doc(asVisitor(), 'events', EVENT_ID)));
+  await assertSucceeds(getDoc(doc(asUser(STUDENT), 'events', EVENT_ID)));
+});
+
+test('legacy events without the public flag stay readable', async () => {
+  // beforeEach seeds the event with no `public` field — treated as visible.
+  await assertSucceeds(getDoc(doc(asVisitor(), 'events', EVENT_ID)));
+});
+
+test('private events are admin-only', async () => {
+  await seedPublic(false);
+  await assertFails(getDoc(doc(asVisitor(), 'events', EVENT_ID)));
+  await assertFails(getDoc(doc(asUser(STUDENT), 'events', EVENT_ID)));
+  await assertSucceeds(getDoc(doc(asAdmin(), 'events', EVENT_ID)));
+});
+
+test('students must filter their event list by public==true', async () => {
+  await seedPublic(true);
+  await assertFails(getDocs(collection(asUser(STUDENT), 'events')));
+  await assertSucceeds(
+    getDocs(query(collection(asUser(STUDENT), 'events'), where('public', '==', true)))
+  );
+});
+
+test('private events never appear in a student list query', async () => {
+  await env.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await db.doc('events/event-1').set({ public: true }, { merge: true });
+    await db.doc('events/event-2').set({
+      title: 'Secret event',
+      date: '2099-02-01',
+      location: 'Hidden room',
+      capacity: 0,
+      rsvpCount: 0,
+      createdBy: ADMIN.uid,
+      public: false
+    });
+  });
+  const snap = await assertSucceeds(
+    getDocs(query(collection(asUser(STUDENT), 'events'), where('public', '==', true)))
+  );
+  assert.deepEqual(snap.docs.map((d) => d.id), ['event-1']);
+});
+
+test('admins see every event, private included', async () => {
+  await seedPublic(false);
+  const snap = await assertSucceeds(getDocs(collection(asAdmin(), 'events')));
+  assert.ok(snap.docs.some((d) => d.id === EVENT_ID));
+});
+
+test('attendee lists of a private event are admin-only', async () => {
+  await env.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await db.doc(`events/${EVENT_ID}`).set({ public: false }, { merge: true });
+    // Someone ELSE's RSVP — a student may always read their own document
+    // (collection-group self rule), so the leak test needs another attendee.
+    await db.doc(`events/${EVENT_ID}/rsvps/${OTHER_STUDENT.uid}`).set({
+      uid: OTHER_STUDENT.uid,
+      name: 'Other Attendee',
+      email: OTHER_STUDENT.email,
+      photo: '',
+      createdAt: new Date()
+    });
+  });
+  await assertFails(getDocs(collection(asUser(STUDENT), 'events', EVENT_ID, 'rsvps')));
+  await assertSucceeds(getDocs(collection(asAdmin(), 'events', EVENT_ID, 'rsvps')));
+});
+
+test('students cannot RSVP into a private event', async () => {
+  await seedPublic(false);
+  await assertFails(toggleRsvp(asUser(STUDENT), EVENT_ID, STUDENT));
+});
+
+/* ------------------------------------------------------------------ */
+/* Admin waitlist promotion (adminPromoteWaitlistSpot)                 */
+/* ------------------------------------------------------------------ */
+
+async function seedWaiting(student) {
+  await env.withSecurityRulesDisabled(async (context) => {
+    await context
+      .firestore()
+      .doc(`events/${EVENT_ID}/waitlist/${student.uid}`)
+      .set({ uid: student.uid, name: 'Waiting Student', joinedAt: new Date() });
+  });
+}
+
+test('admin can grant a seat to another student (paired +1 in one commit)', async () => {
+  await seedWaiting(OTHER_STUDENT);
+  const db = asAdmin();
+  await assertSucceeds(
+    runTransaction(db, async (tx) => {
+      const eventRef = doc(db, 'events', EVENT_ID);
+      const snap = await tx.get(eventRef);
+      tx.set(
+        doc(db, 'events', EVENT_ID, 'rsvps', OTHER_STUDENT.uid),
+        rsvpPayload(OTHER_STUDENT)
+      );
+      tx.update(eventRef, { rsvpCount: (snap.data().rsvpCount || 0) + 1 });
+      tx.delete(doc(db, 'events', EVENT_ID, 'waitlist', OTHER_STUDENT.uid));
+    })
+  );
+});
+
+test('a student cannot RSVP on behalf of someone else', async () => {
+  const db = asUser(STUDENT);
+  await assertFails(
+    runTransaction(db, async (tx) => {
+      const eventRef = doc(db, 'events', EVENT_ID);
+      const snap = await tx.get(eventRef);
+      tx.set(
+        doc(db, 'events', EVENT_ID, 'rsvps', OTHER_STUDENT.uid),
+        rsvpPayload(OTHER_STUDENT)
+      );
+      tx.update(eventRef, { rsvpCount: (snap.data().rsvpCount || 0) + 1 });
+    })
+  );
+});
+
+test('admin seat-grant still respects capacity', async () => {
+  await env.withSecurityRulesDisabled(async (context) => {
+    await context
+      .firestore()
+      .doc(`events/${EVENT_ID}`)
+      .set({ capacity: 1, rsvpCount: 1 }, { merge: true });
+  });
+  await seedWaiting(OTHER_STUDENT);
+  const db = asAdmin();
+  await assertFails(
+    runTransaction(db, async (tx) => {
+      const eventRef = doc(db, 'events', EVENT_ID);
+      tx.set(
+        doc(db, 'events', EVENT_ID, 'rsvps', OTHER_STUDENT.uid),
+        rsvpPayload(OTHER_STUDENT)
+      );
+      tx.update(eventRef, { rsvpCount: 2 });
+      tx.delete(doc(db, 'events', EVENT_ID, 'waitlist', OTHER_STUDENT.uid));
+    })
+  );
+});
+
+test('admin may move the counter by exactly +1 alone; students may not', async () => {
+  // Branch 4 of pairedCounterWrite: the promotion writes the student's RSVP
+  // in a commit the event rule cannot see, so admins are trusted for a
+  // single +1 (capacity still enforced) — students must stay paired.
+  await assertSucceeds(updateDoc(doc(asAdmin(), 'events', EVENT_ID), { rsvpCount: 1 }));
+  await assertFails(updateDoc(doc(asUser(STUDENT), 'events', EVENT_ID), { rsvpCount: 1 }));
 });

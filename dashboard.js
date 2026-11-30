@@ -13,6 +13,7 @@ import {
   collectionGroup,
   query,
   orderBy,
+  where,
   onSnapshot,
   serverTimestamp
 } from "https://www.gstatic.com/firebasejs/13.2.0/firebase-firestore.js";
@@ -23,7 +24,7 @@ import {
   toggleEventRsvp,
   rsvpErrorMessage,
   autoClaimWaitlistSpots
-} from "./rsvp-client.js?v=20261127c";
+} from "./rsvp-client.js?v=20261127d";
 import {
   isDemoMode,
   clearDemoMode,
@@ -305,12 +306,15 @@ function updateCreditsAndCerts(credits, certs) {
 function startLiveData() {
   if (!me) return;
 
-  // 1. Live events
+  // 1. Live events — students only see events flagged public (rules make
+  //    the where() provable); sort client-side so no composite index is
+  //    required.
   unsubs.push(
     onSnapshot(
-      query(collection(db, "events"), orderBy("date")),
+      query(collection(db, "events"), where("public", "==", true)),
       (snap) => {
         events = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        events.sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
         renderAll();
       },
       (err) => {
@@ -320,10 +324,11 @@ function startLiveData() {
     )
   );
 
-  // 2. Live RSVPs
+  // 2. Live RSVPs — own entries only (rules tightened to self-or-admin for
+  //    students; counts come from the event's rsvpCount counter anyway).
   unsubs.push(
     onSnapshot(
-      collectionGroup(db, "rsvps"),
+      query(collectionGroup(db, "rsvps"), where("uid", "==", me?.uid || "___none___")),
       (snap) => {
         const map = {};
         snap.forEach((d) => {

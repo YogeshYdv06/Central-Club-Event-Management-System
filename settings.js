@@ -265,6 +265,7 @@ document.querySelectorAll(".sidebar a").forEach((link) => link.addEventListener(
 const pushDot = $("pushStatusDot");
 const pushText = $("pushStatusText");
 const pushBtn = $("pushToggleBtn");
+const pushTestBtn = $("pushTestBtn");
 const pushHelp = $("pushHelp");
 let pushState = "unknown"; // "on" | "off" | "blocked" | "unsupported" | "no-vapid"
 
@@ -287,6 +288,13 @@ function renderPushCard(state, message) {
   } else {
     pushBtn.disabled = true;
     label.textContent = "Enable reminders";
+  }
+
+  // The test notification verifies the browser display path instantly —
+  // useful in every state except "not supported at all".
+  if (pushTestBtn) {
+    pushTestBtn.disabled =
+      state === "unsupported" || state === "no-vapid" || state === "checking";
   }
 
   if (state === "no-vapid") {
@@ -368,6 +376,50 @@ pushBtn?.addEventListener("click", async () => {
     if (!pushBtn.disabled) {
       label.textContent = pushState === "on" ? "Turn off reminders" : "Enable reminders";
     }
+  }
+});
+
+/**
+ * Instant browser-side proof that the display path works (permission →
+ * service-worker notification). End-to-end FCM delivery is proven when the
+ * hourly cron fires for an event inside the 2h/24h windows.
+ */
+pushTestBtn?.addEventListener("click", async () => {
+  if (isDemoMode()) {
+    showToast("Demo mode — notifications aren't available here.");
+    return;
+  }
+  if (!("Notification" in window)) {
+    showToast("This browser can't show notifications.");
+    return;
+  }
+  try {
+    if (Notification.permission === "denied") {
+      showToast("Notifications are blocked — allow them in your browser settings first.");
+      return;
+    }
+    if (Notification.permission === "default") {
+      const perm = await Notification.requestPermission();
+      if (perm !== "granted") {
+        showToast("Permission not granted — try again and choose Allow.");
+        return;
+      }
+    }
+    const options = {
+      body: "Reminders will look like this before your events. 🎉",
+      icon: "assets/mits-logo.png",
+      tag: "cc-test"
+    };
+    const reg = await navigator.serviceWorker?.getRegistration?.();
+    if (reg && "showNotification" in reg) {
+      await reg.showNotification("MITS Connect — test", options);
+    } else {
+      new Notification("MITS Connect — test", options);
+    }
+    showToast("Test notification shown — check your notifications tray");
+  } catch (err) {
+    console.error(err);
+    showToast("Couldn't show a test notification.");
   }
 });
 
