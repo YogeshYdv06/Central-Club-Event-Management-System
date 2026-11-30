@@ -36,4 +36,18 @@ jobs:
             tail -c 20000 rules-out.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          if [ "${status}" -ne 0 ]; then
+            # Surface failures as annotations — the raw log host is not
+            # reachable from every client, annotations are readable via API.
+            if grep -qE "not ok|✖" rules-out.txt; then
+              grep -nE "not ok|✖|AssertionError|Permission denied|Rejected" rules-out.txt \
+                | head -40 | while IFS= read -r line; do
+                    echo "::error::${line}"
+                  done
+            else
+              head -30 rules-out.txt | while IFS= read -r line; do
+                echo "::error::${line}"
+              done
+            fi
+          fi
           exit "${status}"
