@@ -154,9 +154,11 @@ service cloud.firestore {
       }
 
       // Split for the visibility flag: `get` also works logged-out (the
-      // event-details preview), `list` must be provable from the query —
-      // students query where("public","==",true), admins query unfiltered.
-      allow get: if isAdmin() || eventVisible();
+      // event-details preview) but signed-in non-college accounts stay
+      // locked out; `list` must be provable from the query — students query
+      // where("public","==",true), admins query unfiltered.
+      allow get: if isAdmin()
+        || (eventVisible() && (!isSignedIn() || isCollegeUser()));
       allow list: if isAdmin() || (isCollegeUser() && resource.data.public == true);
       allow create: if isAdmin()
         && request.resource.data.title is string

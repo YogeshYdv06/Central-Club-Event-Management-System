@@ -40,10 +40,9 @@ jobs:
             # Surface failures as annotations — the raw log host is not
             # reachable from every client, annotations are readable via API.
             if grep -qE "not ok|✖" rules-out.txt; then
-              grep -nE "not ok|✖|AssertionError|Permission denied|Rejected" rules-out.txt \
-                | head -40 | while IFS= read -r line; do
-                    echo "::error::${line}"
-                  done
+              grep -E -A 12 "✖" rules-out.txt \
+                | awk 'BEGIN{RS="--\n"} NF{gsub(/\n/," ⏎ "); print "::error::" substr($0,1,3500)}' \
+                | head -30
             else
               head -30 rules-out.txt | while IFS= read -r line; do
                 echo "::error::${line}"
