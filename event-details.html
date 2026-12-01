@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <!-- Served under /e/{id} by the _redirects rewrite: resolve relative URLs from the site root. -->
+  <base href="/">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Event Details – MITSConnect</title>
   <link rel="icon" type="image/png" href="assets/mits-logo.png">
@@ -118,7 +120,7 @@
   <div id="toast" class="toast" role="status"></div>
 
   <script type="module">
-    import { auth, db } from "./firebase-init.js";
+    import { auth, db } from "/firebase-init.js";
     import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/13.2.0/firebase-auth.js";
     import {
       doc,
@@ -134,8 +136,8 @@
       leaveWaitlist,
       claimWaitlistSpot,
       submitCheckin
-    } from "./rsvp-client.js?v=20261127e";
-    import { fmtDate, fmtTime, todayStr, showToast, esc } from "./utils.js";
+    } from "/rsvp-client.js?v=20261127e";
+    import { fmtDate, fmtTime, todayStr, showToast, esc } from "/utils.js";
     import {
       isDemoMode,
       clearDemoMode,
@@ -144,7 +146,7 @@
       demoRsvpsForEvents,
       toggleDemoGoing,
       mountDemoBanner
-    } from "./demo.js?v=20261127b";
+    } from "/demo.js?v=20261127b";
 
     const params = new URLSearchParams(window.location.search);
     // Accept both event-details.html?id=… and the short public /e/{id} link.
@@ -418,7 +420,7 @@
           <div class="ci-ico">${icon}</div>
           <h2>${esc(title)}</h2>
           <p>${esc(sub || "")}</p>
-          ${kind === "loading" ? "" : `<a class="rsvp-btn" style="text-decoration:none;display:inline-block" href="event-details.html?id=${encodeURIComponent(eventId)}">View event page</a>`}
+          ${kind === "loading" ? "" : `<a class="rsvp-btn" style="text-decoration:none;display:inline-block" href="/event-details.html?id=${encodeURIComponent(eventId)}">View event page</a>`}
         </div>`;
     }
 
@@ -441,7 +443,7 @@
     /* ---------- logged-out preview (shared /e/{id} links) ---------- */
 
     function signInUrl() {
-      return `index.html?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
+      return `/index.html?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
     }
 
     async function bootPublicPreview() {
@@ -479,7 +481,7 @@
         // student lands back on THIS check-in link after authenticating.
         if (checkinCode && eventId) {
           const back = window.location.pathname + window.location.search;
-          window.location.replace(`index.html?next=${encodeURIComponent(back)}`);
+          window.location.replace(`/index.html?next=${encodeURIComponent(back)}`);
           return;
         }
         if (!eventId) {

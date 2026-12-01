@@ -63,7 +63,7 @@ export function exitDemo() {
   } catch {
     /* ignore */
   }
-  window.location.replace("index.html");
+  window.location.replace("/index.html");
 }
 
 function dayOffset(n) {
