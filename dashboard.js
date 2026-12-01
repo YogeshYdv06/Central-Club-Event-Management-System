@@ -24,7 +24,7 @@ import {
   toggleEventRsvp,
   rsvpErrorMessage,
   autoClaimWaitlistSpots
-} from "./rsvp-client.js?v=20261127d";
+} from "./rsvp-client.js?v=20261127e";
 import {
   isDemoMode,
   clearDemoMode,
@@ -224,7 +224,8 @@ onAuthStateChanged(auth, async (user) => {
       name: user.displayName || user.email || role,
       email: user.email || "",
       photoURL: user.photoURL || "",
-      role,
+      // No `role` field: admin status comes from the organizers whitelist
+      // (checkIsAdmin), and rules now block self-written roles.
       updatedAt: serverTimestamp()
     };
 

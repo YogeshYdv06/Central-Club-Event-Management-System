@@ -52,12 +52,12 @@ service cloud.firestore {
       allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin());
       allow create: if isCollegeUser()
         && request.auth.uid == uid
-        && !request.resource.data.keys().hasAny(['isAdmin', 'permissions']);
+        && !request.resource.data.keys().hasAny(['isAdmin', 'permissions', 'role']);
       allow update: if isAdmin() || (
         isCollegeUser()
         && request.auth.uid == uid
         && !request.resource.data.diff(resource.data).affectedKeys()
-             .hasAny(['isAdmin', 'permissions'])
+             .hasAny(['isAdmin', 'permissions', 'role'])
       );
       allow delete: if isAdmin();
 
@@ -252,13 +252,34 @@ service cloud.firestore {
       }
 
       // ------------------------------------------------------------------
+      // ------------------------------------------------------------------
+      // Admin-only secrets for the event. The venue check-in code MUST live
+      // here — every student can read the event document, and a code sitting
+      // there lets anyone check themselves in from home.
+      // ------------------------------------------------------------------
+      match /adminData/{docId} {
+        allow read, write: if isAdmin();
+      }
+
       // QR check-in at the venue (event-details.html?checkin=CODE).
-      // The document carries the venue code so the rules can bind the write
-      // to the event's stored checkinCode; only the attendee themself may
-      // create their own check-in, and only while holding an RSVP.
+      // The write is bound to the venue code (venueCode(): admin-only
+      // adminData/checkin doc, with a legacy fallback to the event field);
+      // only the attendee themself may create their own check-in, and only
+      // while holding an RSVP.
       // ------------------------------------------------------------------
       function eventSnapshot() {
         return get(/databases/$(database)/documents/events/$(eventId));
+      }
+
+      // The venue code lives in the admin-only adminData/checkin doc; events
+      // created before the migration still carry it on the event document
+      // (checked first so existing QR links keep working until an admin
+      // opens the check-in modal and the field is scrubbed).
+      function venueCode() {
+        return exists(/databases/$(database)/documents/events/$(eventId)/adminData/checkin)
+          ? get(/databases/$(database)/documents/events/$(eventId)/adminData/checkin)
+              .data.get('code', '')
+          : eventSnapshot().data.get('checkinCode', '');
       }
 
       match /checkins/{uid} {
@@ -270,10 +291,8 @@ service cloud.firestore {
           && request.resource.data.keys()
                .hasOnly(['uid', 'name', 'email', 'code', 'checkedInAt'])
           && request.resource.data.checkedInAt == request.time
-          && eventSnapshot().data.keys().hasAny(['checkinCode'])
-          && eventSnapshot().data.get('checkinCode', '') != ''
-          && request.resource.data.code
-               == eventSnapshot().data.get('checkinCode', '')
+          && venueCode() != ''
+          && request.resource.data.code == venueCode()
           && (isAdmin()
               || exists(/databases/$(database)/documents/events/$(eventId)/rsvps/$(request.auth.uid)));
         allow update: if isAdmin();
