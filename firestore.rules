@@ -26,6 +26,7 @@ service cloud.firestore {
     function isAdmin() {
       return isSignedIn() && (
         userEmail() == '26ir1yo77@mitsgwl.ac.in' ||
+        userEmail() == 'arun.vsrana@mitsgwl.ac.in' ||
         exists(/databases/$(database)/documents/organizers/$(userEmail()))
       );
     }

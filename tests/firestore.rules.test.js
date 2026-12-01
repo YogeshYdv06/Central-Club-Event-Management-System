@@ -296,6 +296,13 @@ test('legacy event without a counter is seeded by the first RSVP', async () => {
   assert.equal(event.data().rsvpCount, 2);
 });
 
+test('Arun has admin privileges and college student access without an organizer document', async () => {
+  const arun = { uid: 'arun', email: 'arun.vsrana@mitsgwl.ac.in' };
+  const db = asUser(arun);
+  await assertSucceeds(updateDoc(doc(db, 'events', EVENT_ID), { title: 'Admin update' }));
+  await assertSucceeds(setDoc(doc(db, 'users', arun.uid), { uid: arun.uid, name: 'Arun' }));
+});
+
 /* ------------------------------------------------------------------ */
 /* admin & read access                                                 */
 /* ------------------------------------------------------------------ */
