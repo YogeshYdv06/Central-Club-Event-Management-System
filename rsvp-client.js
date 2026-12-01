@@ -304,7 +304,8 @@ export async function autoClaimWaitlistSpots() {
 /* ==================================================================== */
 
 /**
- * One-shot venue check-in: validates the event's stored checkinCode, proves
+ * One-shot venue check-in: validates the venue code (legacy field compare,
+ * otherwise rules-side via the admin-only adminData doc), proves
  * the student holds an RSVP, then writes their check-in document.
  * @param {string} eventId
  * @param {string} code — the venue code from the QR link
@@ -338,8 +339,12 @@ export async function submitCheckin(eventId, code) {
     if (!eventSnap.exists()) {
       throw rsvpError(RSVP_ERRORS.MISSING, "This event no longer exists.");
     }
+    // Legacy events still carry the code on the student-readable event doc —
+    // compare here for a precise error. Migrated events keep it in the
+    // admin-only adminData/checkin doc (students can't read that), so the
+    // rules validate it instead — see venueCode() in firestore.rules.
     const stored = eventSnap.data().checkinCode || "";
-    if (!stored || String(stored) !== String(code)) {
+    if (stored && String(stored) !== String(code)) {
       throw rsvpError(RSVP_ERRORS.CHECKIN_INVALID, "Invalid check-in link.");
     }
     if (checkinSnap.exists()) {
@@ -357,6 +362,13 @@ export async function submitCheckin(eventId, code) {
       checkedInAt: serverTimestamp()
     });
     return { ok: true };
+  }).catch((error) => {
+    // Migrated events: the venue code is checked in rules — a denial after
+    // our own pre-checks is almost always a wrong/expired code.
+    if (error && error.code === "permission-denied") {
+      throw rsvpError(RSVP_ERRORS.CHECKIN_INVALID, "Invalid check-in link.");
+    }
+    throw error;
   });
 }
 

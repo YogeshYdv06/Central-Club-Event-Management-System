@@ -93,8 +93,10 @@ next waiting student automatically as soon as their page notices.
 
 **Venue QR check-in** — admins press *Check-in QR* on an event row to project a
 QR code pointing at `event-details.html?id=…&checkin=CODE` (the code is minted
-when the event is posted; `checkinCode` is validated by the rules against the
-event document). An RSVP'd student scans it with their phone camera, signs in
+when the event is posted into the **admin-only** `events/{id}/adminData/checkin`
+doc — never onto the readable event document — and rules validate scans
+against it, with a legacy fallback for events pre-dating the move). An RSVP'd
+student scans it with their phone camera, signs in
 once — the link survives sign-in through the `?next=` return path — and their
 check-in lands in `events/{id}/checkins/{uid}`. The modal shows a live roster
 and a one-click **Issue certificates** button that writes each attendee's

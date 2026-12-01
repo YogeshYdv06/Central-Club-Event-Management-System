@@ -15,6 +15,7 @@ import {
   updateDoc,
   deleteDoc,
   deleteField,
+  getDoc,
   getDocs,
   onSnapshot,
   query,
@@ -31,7 +32,7 @@ import {
   leaveWaitlist,
   autoClaimWaitlistSpots,
   adminPromoteWaitlistSpot
-} from "./rsvp-client.js?v=20261127d";
+} from "./rsvp-client.js?v=20261127e";
 import {
   isDemoMode,
   clearDemoMode,
@@ -925,6 +926,40 @@ function newCheckinCode() {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/**
+ * Read (or migrate / mint) the venue code from the admin-only store.
+ * Events created before the migration still carry `checkinCode` on the
+ * readable event document — adopt that value so existing QR links keep
+ * working, then scrub the field from the event doc.
+ */
+async function ensureVenueCode(ev) {
+  const secretRef = doc(db, "events", ev.id, "adminData", "checkin");
+  const snap = await getDoc(secretRef);
+  if (snap.exists() && snap.data()?.code) {
+    scrubLegacyCodeField(ev);
+    return String(snap.data().code);
+  }
+  const code =
+    typeof ev.checkinCode === "string" && ev.checkinCode
+      ? ev.checkinCode
+      : newCheckinCode();
+  await setDoc(secretRef, { code });
+  scrubLegacyCodeField(ev);
+  return code;
+}
+
+/** One-time cleanup: remove the code from the student-readable event doc. */
+function scrubLegacyCodeField(ev) {
+  if (!("checkinCode" in ev)) return;
+  updateDoc(doc(db, "events", ev.id), { checkinCode: deleteField() })
+    .then(() => {
+      delete ev.checkinCode;
+    })
+    .catch(() => {
+      /* next open retries */
+    });
+}
+
 let ciUnsub = null;
 let ciEvent = null;
 
@@ -978,24 +1013,23 @@ async function openCheckinModal(id) {
   modal.hidden = false;
   if ($("ciTitle")) $("ciTitle").textContent = evObj.title || "Event";
 
-  // Events posted before this feature have no code yet — mint one now
-  // (rules only let the event's creator admin update the document).
-  if (!evObj.checkinCode) {
-    try {
-      const code = newCheckinCode();
-      await updateDoc(doc(db, "events", id), { checkinCode: code });
-      evObj.checkinCode = code;
-    } catch (error) {
-      console.error("checkinCode:", error);
-      toast("Only the event creator can enable check-in for this event.");
-      modal.hidden = true;
-      return;
-    }
+  // The venue code lives in the admin-only adminData/checkin doc — students
+  // can read the event document, so the code must never sit there.
+  // ensureVenueCode adopts any legacy field value (existing QR links keep
+  // working) and scrubs it from the event doc.
+  let venueCode;
+  try {
+    venueCode = await ensureVenueCode(evObj);
+  } catch (error) {
+    console.error("venue code:", error);
+    toast("Couldn't set up check-in for this event — try again.");
+    modal.hidden = true;
+    return;
   }
 
   const url =
     `${location.origin}/event-details.html?id=${encodeURIComponent(id)}` +
-    `&checkin=${encodeURIComponent(evObj.checkinCode)}`;
+    `&checkin=${encodeURIComponent(venueCode)}`;
   if ($("ciUrl")) $("ciUrl").value = url;
   renderCiQr(url);
 
@@ -1371,13 +1405,16 @@ form?.addEventListener("submit", async (e) => {
         ...data,
         // Transactional RSVP counter — rules require it to start at 0.
         rsvpCount: 0,
-        // Venue QR code for door check-in (event-details.html?checkin=…).
-        checkinCode: newCheckinCode(),
         createdBy: me.uid,
         createdByName: me.displayName || me.email,
         createdAt: serverTimestamp()
       });
       savedId = created.id;
+      // Venue QR code goes to the admin-only doc — never onto the event
+      // document itself (every student can read that).
+      setDoc(doc(db, "events", savedId, "adminData", "checkin"), {
+        code: newCheckinCode()
+      }).catch((err) => console.warn("venue code:", err));
       toast("Event posted");
     }
     closeEventModal();

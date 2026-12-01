@@ -766,3 +766,66 @@ test('admin may move the counter by exactly +1 alone; students may not', async (
   await assertSucceeds(updateDoc(doc(asAdmin(), 'events', EVENT_ID), { rsvpCount: 1 }));
   await assertFails(updateDoc(doc(asUser(STUDENT), 'events', EVENT_ID), { rsvpCount: 1 }));
 });
+
+/* ------------------------------------------------------------------ */
+/* Venue code lives admin-only (adminData/checkin); role is locked     */
+/* ------------------------------------------------------------------ */
+
+async function seedVenueCodeDoc(code = 'xyz789') {
+  await env.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await db.doc(`events/${EVENT_ID}`).set(
+      {
+        title: 'Test event',
+        date: '2099-01-01',
+        location: 'Campus',
+        capacity: 2,
+        rsvpCount: 1,
+        createdBy: ADMIN.uid,
+        public: true
+      },
+      { merge: true }
+    );
+    await db.doc(`events/${EVENT_ID}/adminData/checkin`).set({ code });
+    await db.doc(`events/${EVENT_ID}/rsvps/${STUDENT.uid}`).set({
+      uid: STUDENT.uid,
+      name: 'Test',
+      email: STUDENT.email,
+      photo: '',
+      createdAt: new Date()
+    });
+  });
+}
+
+test('students cannot read the admin-only venue code document', async () => {
+  await seedVenueCodeDoc();
+  await assertFails(getDoc(doc(asUser(STUDENT), 'events', EVENT_ID, 'adminData', 'checkin')));
+  await assertFails(getDoc(doc(asVisitor(), 'events', EVENT_ID, 'adminData', 'checkin')));
+  await assertSucceeds(getDoc(doc(asAdmin(), 'events', EVENT_ID, 'adminData', 'checkin')));
+});
+
+test('check-ins validate against the adminData code (migrated events)', async () => {
+  await seedVenueCodeDoc('xyz789');
+  await assertFails(
+    setDoc(
+      doc(asUser(STUDENT), 'events', EVENT_ID, 'checkins', STUDENT.uid),
+      checkinPayload(STUDENT, 'wrong-code')
+    )
+  );
+  await assertSucceeds(
+    setDoc(
+      doc(asUser(STUDENT), 'events', EVENT_ID, 'checkins', STUDENT.uid),
+      checkinPayload(STUDENT, 'xyz789')
+    )
+  );
+});
+
+test('students cannot write an admin role onto their own profile', async () => {
+  const newbie = env
+    .authenticatedContext('newbie', { email: 'newbie@mitsgwl.ac.in', email_verified: true })
+    .firestore();
+  await assertFails(setDoc(doc(newbie, 'users', 'newbie'), { uid: 'newbie', role: 'admin' }));
+  await assertSucceeds(setDoc(doc(newbie, 'users', 'newbie'), { uid: 'newbie', name: 'Newbie' }));
+  await assertFails(updateDoc(doc(newbie, 'users', 'newbie'), { role: 'admin' }));
+  await assertSucceeds(updateDoc(doc(newbie, 'users', 'newbie'), { name: 'Newbie B' }));
+});
