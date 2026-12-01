@@ -1308,13 +1308,13 @@ function openEventModal(id) {
   editingId = id || null;
   if (!form) return;
   form.reset();
+  const f = form.elements;
 
   if (editingId) {
     const ev = events.find((e) => e.id === editingId);
     if (!ev) return;
     $("mtitle").textContent = "Edit event";
     saveBtn.textContent = "Save changes";
-    const f = form.elements;
     f.title.value = ev.title || "";
     f.club.value = ev.club || "";
     f.cat.value = catMeta(eventCategory(ev)).label;
