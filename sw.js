@@ -10,7 +10,7 @@
  *
  * Bump VERSION whenever you change this file so clients drop old caches.
  */
-const VERSION = "mitsconnect-v7";
+const VERSION = "mitsconnect-v8";
 const STATIC_CACHE = `${VERSION}-static`;
 const PAGE_CACHE = `${VERSION}-pages`;
 
@@ -50,7 +50,10 @@ self.addEventListener("install", (event) => {
           "manifest.json",
           "assets/mits-logo.png",
           "assets/icons/icon-192.png",
-          "assets/icons/icon-512.png"
+          "assets/icons/icon-512.png",
+          // Vendored QR encoder: pre-cached so the venue check-in QR renders
+          // even with no internet at the venue.
+          "assets/vendor/qrcode-generator.js"
         ])
       )
       .then(() => self.skipWaiting())

@@ -963,42 +963,76 @@ function scrubLegacyCodeField(ev) {
 let ciUnsub = null;
 let ciEvent = null;
 
-/** Lazily load the QR encoder (CDN) with a plain-URL fallback. */
+/** Lazily load the QR encoder with a plain-URL fallback.
+ *
+ *  The encoder is vendored at assets/vendor/qrcode-generator.js (MIT,
+ *  qrcode-generator 2.0.4) instead of a CDN URL: the previous CDN path
+ *  (qrcode@1.5.3/build/qrcode.min.js) is not published to npm, so it 404'd
+ *  and the modal silently fell back to plain text. A local copy also means
+ *  the QR still renders at a venue with no/poor internet. */
+let qrLibPromise = null;
 function ensureQrLib() {
-  if (window.QRCode && typeof window.QRCode.toDataURL === "function") {
-    return Promise.resolve(window.QRCode);
+  if (typeof window.qrcode === "function") {
+    return Promise.resolve(window.qrcode);
   }
-  return new Promise((resolve, reject) => {
+  if (qrLibPromise) return qrLibPromise;
+
+  qrLibPromise = new Promise((resolve, reject) => {
     const s = document.createElement("script");
-    s.src = "https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js";
-    s.onload = () =>
-      window.QRCode && typeof window.QRCode.toDataURL === "function"
-        ? resolve(window.QRCode)
-        : reject(new Error("QR encoder unavailable"));
-    s.onerror = () => reject(new Error("QR encoder failed to load"));
+    s.src = new URL("assets/vendor/qrcode-generator.js", document.baseURI).href;
+    s.async = true;
+    const timer = setTimeout(
+      () => reject(new Error("QR encoder load timed out")),
+      8000
+    );
+    s.onload = () => {
+      clearTimeout(timer);
+      if (typeof window.qrcode === "function") resolve(window.qrcode);
+      else reject(new Error("QR encoder unavailable"));
+    };
+    s.onerror = () => {
+      clearTimeout(timer);
+      reject(new Error("QR encoder failed to load"));
+    };
     document.head.appendChild(s);
+  }).catch((err) => {
+    qrLibPromise = null; // allow a retry next time the modal opens
+    throw err;
   });
+  return qrLibPromise;
 }
 
 function renderCiQr(url) {
   const img = $("ciQr");
   const fallback = $("ciQrFallback");
   if (!img || !fallback) return;
+
+  // Clear any previous state so a re-open never shows a stale QR.
+  img.hidden = true;
+  img.removeAttribute("src");
+  fallback.hidden = true;
+
   ensureQrLib()
-    .then((Q) =>
-      Q.toDataURL(url, {
-        width: 280,
-        margin: 1,
-        color: { dark: "#0f172a", light: "#ffffff" }
-      })
-    )
-    .then((dataUrl) => {
-      img.src = dataUrl;
+    .then((makeQr) => {
+      const qr = makeQr(0, "M"); // 0 = pick the smallest fitting version
+      qr.addData(url, "Byte");
+      qr.make();
+      // 6px modules with the library's default 4-module quiet zone, so
+      // phone cameras get a proper margin to lock onto.
+      const dataUrl = qr.createDataURL(6);
+      return new Promise((resolve, reject) => {
+        img.onload = () => resolve();
+        img.onerror = () => reject(new Error("QR image failed to render"));
+        img.src = dataUrl;
+      });
+    })
+    .then(() => {
       img.hidden = false;
       fallback.hidden = true;
     })
-    .catch(() => {
-      // Offline / CDN blocked — the link itself still works.
+    .catch((err) => {
+      // Last resort — the link itself still works.
+      console.warn("Check-in QR unavailable, showing the link instead:", err);
       img.hidden = true;
       fallback.hidden = false;
       fallback.textContent = url;

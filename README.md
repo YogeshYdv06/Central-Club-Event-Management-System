@@ -98,7 +98,10 @@ doc — never onto the readable event document — and rules validate scans
 against it, with a legacy fallback for events pre-dating the move). An RSVP'd
 student scans it with their phone camera, signs in
 once — the link survives sign-in through the `?next=` return path — and their
-check-in lands in `events/{id}/checkins/{uid}`. The modal shows a live roster
+check-in lands in `events/{id}/checkins/{uid}`. The QR itself is drawn by a
+vendored encoder (`assets/vendor/qrcode-generator.js`, MIT) rather than a
+third-party CDN, so it renders even on flaky venue Wi-Fi; if it ever fails, the
+modal falls back to showing the raw check-in link. The modal shows a live roster
 and a one-click **Issue certificates** button that writes each attendee's
 `users/{uid}/certificates` document (deterministic id `ev-{event}-{uid}`, so
 re-running is idempotent) plus their credit totals.
