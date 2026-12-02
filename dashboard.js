@@ -24,7 +24,7 @@ import {
   toggleEventRsvp,
   rsvpErrorMessage,
   autoClaimWaitlistSpots
-} from "./rsvp-client.js?v=20261127e";
+} from "./rsvp-client.js?v=20261202b";
 import {
   isDemoMode,
   clearDemoMode,

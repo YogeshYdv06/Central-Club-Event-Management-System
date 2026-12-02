@@ -28,7 +28,7 @@ import {
   serverTimestamp,
   where
 } from "https://www.gstatic.com/firebasejs/13.2.0/firebase-firestore.js";
-import { auth, db, checkIsAdmin } from "./firebase-init.js";
+import { auth, db } from "./firebase-init.js";
 import { todayStr } from "./utils.js";
 
 /** Stable error codes so every page can show the same message. */
@@ -322,14 +322,9 @@ export async function submitCheckin(eventId, code) {
   const checkinRef = doc(db, "events", eventId, "checkins", user.uid);
   const rsvpRef = doc(db, "events", eventId, "rsvps", user.uid);
 
-  // Admins may check in without holding an RSVP themselves.
-  let adminBypass = false;
-  try {
-    adminBypass = await checkIsAdmin(user);
-  } catch {
-    adminBypass = false;
-  }
-
+  // No admin bypass: scanning the QR proves you are at the venue, not that
+  // you registered. Everyone — organizers included — must hold an RSVP
+  // before the rules accept a check-in.
   return runTransaction(db, async (tx) => {
     const [eventSnap, checkinSnap, rsvpSnap] = [
       await tx.get(eventRef),
@@ -350,8 +345,11 @@ export async function submitCheckin(eventId, code) {
     if (checkinSnap.exists()) {
       throw rsvpError(RSVP_ERRORS.CHECKIN_ALREADY, "Already checked in.");
     }
-    if (!rsvpSnap.exists() && !adminBypass) {
-      throw rsvpError(RSVP_ERRORS.CHECKIN_NO_RSVP, "RSVP first.");
+    if (!rsvpSnap.exists()) {
+      throw rsvpError(
+        RSVP_ERRORS.CHECKIN_NO_RSVP,
+        "RSVP for this event first, then scan the QR at the venue."
+      );
     }
 
     tx.set(checkinRef, {
@@ -362,10 +360,19 @@ export async function submitCheckin(eventId, code) {
       checkedInAt: serverTimestamp()
     });
     return { ok: true };
-  }).catch((error) => {
+  }).catch(async (error) => {
     // Migrated events: the venue code is checked in rules — a denial after
-    // our own pre-checks is almost always a wrong/expired code.
+    // our own pre-checks is almost always a wrong/expired code. But if the
+    // RSVP disappeared between our read and the commit (cancelled in another
+    // tab), report that instead of blaming the link.
     if (error && error.code === "permission-denied") {
+      const stillRsvpd = await getDoc(rsvpRef).catch(() => null);
+      if (stillRsvpd && !stillRsvpd.exists()) {
+        throw rsvpError(
+          RSVP_ERRORS.CHECKIN_NO_RSVP,
+          "RSVP for this event first, then scan the QR at the venue."
+        );
+      }
       throw rsvpError(RSVP_ERRORS.CHECKIN_INVALID, "Invalid check-in link.");
     }
     throw error;

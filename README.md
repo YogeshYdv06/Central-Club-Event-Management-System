@@ -98,7 +98,11 @@ doc — never onto the readable event document — and rules validate scans
 against it, with a legacy fallback for events pre-dating the move). An RSVP'd
 student scans it with their phone camera, signs in
 once — the link survives sign-in through the `?next=` return path — and their
-check-in lands in `events/{id}/checkins/{uid}`. The QR itself is drawn by a
+check-in lands in `events/{id}/checkins/{uid}`. The RSVP requirement is absolute:
+rules refuse a check-in without an RSVP **for admins too** — scanning proves you
+are at the venue, not that you registered — and certificate issuance skips any
+check-in row that has no RSVP. Organizers can remove a bad check-in with the ×
+on the roster. The QR itself is drawn by a
 vendored encoder (`assets/vendor/qrcode-generator.js`, MIT) rather than a
 third-party CDN, so it renders even on flaky venue Wi-Fi; if it ever fails, the
 modal falls back to showing the raw check-in link. The modal shows a live roster
@@ -109,7 +113,7 @@ re-running is idempotent) plus their credit totals.
 Both features only *add* two subcollections to `firestore.rules`; the RSVP /
 capacity rules were untouched by that change (later privacy/admin additions are
 documented in the next section). Rule tests live in `tests/firestore.rules.test.js`
-— 47 tests, run automatically on every PR by `.github/workflows/rules-tests.yml`
+— 53 tests, run automatically on every PR by `.github/workflows/rules-tests.yml`
 (or locally with `npm run test:rules`, requires Java).
 
 ## Sharing, privacy & admin controls

@@ -269,6 +269,11 @@ service cloud.firestore {
       // adminData/checkin doc, with a legacy fallback to the event field);
       // only the attendee themself may create their own check-in, and only
       // while holding an RSVP.
+      //
+      // The RSVP requirement applies to EVERYONE, admins included: scanning
+      // the QR proves you are at the venue, not that you registered. There is
+      // no admin bypass here — an organizer who wants to be checked in (and
+      // therefore certificated) must RSVP like any other attendee.
       // ------------------------------------------------------------------
       function eventSnapshot() {
         return get(/databases/$(database)/documents/events/$(eventId));
@@ -296,8 +301,7 @@ service cloud.firestore {
           && request.resource.data.checkedInAt == request.time
           && venueCode() != ''
           && request.resource.data.code == venueCode()
-          && (isAdmin()
-              || exists(/databases/$(database)/documents/events/$(eventId)/rsvps/$(request.auth.uid)));
+          && exists(/databases/$(database)/documents/events/$(eventId)/rsvps/$(request.auth.uid));
         allow update: if isAdmin();
         allow delete: if isAdmin();
       }

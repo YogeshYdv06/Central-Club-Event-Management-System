@@ -585,8 +585,18 @@ test('checking in twice is rejected (overwrite counts as update)', async () => {
   );
 });
 
-test('admin may check in without holding an RSVP', async () => {
+test('admin without an RSVP cannot check in either', async () => {
   await seedCheckinEvent({ rsvpFor: [] });
+  await assertFails(
+    setDoc(
+      doc(asUser(ADMIN), 'events', EVENT_ID, 'checkins', ADMIN.uid),
+      checkinPayload(ADMIN, 'abc123')
+    )
+  );
+});
+
+test('admin holding an RSVP may check in', async () => {
+  await seedCheckinEvent({ rsvpFor: [ADMIN] });
   await assertSucceeds(
     setDoc(
       doc(asUser(ADMIN), 'events', EVENT_ID, 'checkins', ADMIN.uid),
