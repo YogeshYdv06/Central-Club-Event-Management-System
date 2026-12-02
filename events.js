@@ -32,7 +32,7 @@ import {
   leaveWaitlist,
   autoClaimWaitlistSpots,
   adminPromoteWaitlistSpot
-} from "./rsvp-client.js?v=20261127e";
+} from "./rsvp-client.js?v=20261202b";
 import {
   isDemoMode,
   clearDemoMode,
@@ -1089,7 +1089,9 @@ async function openCheckinModal(id) {
           ? rows
               .map(
                 (r) =>
-                  `<li><b>${esc(r.name || "Student")}</b> <small>${esc(r.email || "")}</small></li>`
+                  `<li><b>${esc(r.name || "Student")}</b> <small>${esc(r.email || "")}</small>` +
+                  `<button type="button" class="ci-remove" data-ci-remove="${esc(r.uid)}" ` +
+                  `title="Remove this check-in" aria-label="Remove ${esc(r.name || "this check-in")}">×</button></li>`
               )
               .join("")
           : '<li class="ci-empty">No check-ins yet — display this QR at the venue.</li>';
@@ -1115,6 +1117,28 @@ $("checkinModal")?.addEventListener("click", (e) => {
   }
 });
 
+$("ciRoster")?.addEventListener("click", async (e) => {
+  const btn = e.target.closest("[data-ci-remove]");
+  if (!btn || !ciEvent) return;
+  const uid = btn.dataset.ciRemove;
+  if (
+    !window.confirm(
+      "Remove this check-in? Certificates already issued are not revoked."
+    )
+  ) {
+    return;
+  }
+  btn.disabled = true;
+  try {
+    await deleteDoc(doc(db, "events", ciEvent.id, "checkins", uid));
+    toast("Check-in removed");
+  } catch (error) {
+    console.error("Remove check-in error:", error);
+    toast("Could not remove the check-in.");
+    btn.disabled = false;
+  }
+});
+
 $("ciCopy")?.addEventListener("click", async () => {
   const url = $("ciUrl")?.value || "";
   if (!url) return;
@@ -1133,8 +1157,14 @@ async function issueCheckinCertificates() {
   const credits = Math.max(0, parseInt($("ciCredits")?.value, 10) || 0);
   const btn = $("ciIssueBtn");
   let snap;
+  let rsvpUids;
   try {
-    snap = await getDocs(collection(db, "events", ciEvent.id, "checkins"));
+    const [checkinSnap, rsvpSnap] = await Promise.all([
+      getDocs(collection(db, "events", ciEvent.id, "checkins")),
+      getDocs(collection(db, "events", ciEvent.id, "rsvps"))
+    ]);
+    snap = checkinSnap;
+    rsvpUids = new Set(rsvpSnap.docs.map((d) => d.id));
   } catch (error) {
     console.error(error);
     toast("Could not read the check-in list.");
@@ -1144,9 +1174,22 @@ async function issueCheckinCertificates() {
     toast("No one has checked in yet.");
     return;
   }
+
+  // Defense in depth: the rules refuse a check-in without an RSVP, but any
+  // stale row (created before that rule, or by hand in the console) must
+  // never earn a certificate.
+  const targets = snap.docs.filter((d) => rsvpUids.has(d.id));
+  const skipped = snap.size - targets.length;
+  if (!targets.length) {
+    toast("Nobody on the check-in list holds an RSVP — nothing to issue.");
+    return;
+  }
   if (
     !window.confirm(
-      `Issue ${snap.size} certificate${snap.size === 1 ? "" : "s"} (${credits} credit${credits === 1 ? "" : "s"} each)?`
+      `Issue ${targets.length} certificate${targets.length === 1 ? "" : "s"} (${credits} credit${credits === 1 ? "" : "s"} each)?` +
+        (skipped
+          ? `\n\n${skipped} check-in${skipped === 1 ? "" : "s"} will be skipped — no RSVP.`
+          : "")
     )
   ) {
     return;
@@ -1154,7 +1197,7 @@ async function issueCheckinCertificates() {
   if (btn) btn.disabled = true;
   let done = 0;
   try {
-    for (const d of snap.docs) {
+    for (const d of targets) {
       const c = d.data() || {};
       const uid = c.uid || d.id;
       const certId = `ev-${ciEvent.id}-${uid}`;
@@ -1196,7 +1239,12 @@ async function issueCheckinCertificates() {
       }
       done += 1;
     }
-    toast(`Issued ${done} certificate${done === 1 ? "" : "s"} 🎉`);
+    toast(
+      `Issued ${done} certificate${done === 1 ? "" : "s"} 🎉` +
+        (skipped
+          ? ` · ${skipped} skipped (no RSVP)`
+          : "")
+    );
   } catch (error) {
     console.error(error);
     toast("Could not issue certificates — check permissions.");
