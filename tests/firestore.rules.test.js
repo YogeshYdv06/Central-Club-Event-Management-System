@@ -296,11 +296,19 @@ test('legacy event without a counter is seeded by the first RSVP', async () => {
   assert.equal(event.data().rsvpCount, 2);
 });
 
+test('26ir1go13 has admin access without an organizer document', async () => {
+  const admin = asUser({ uid: 'new-admin', email: '26ir1go13@mitsgwl.ac.in' });
+  await assertSucceeds(updateDoc(doc(admin, 'events', EVENT_ID), { title: 'Admin update' }));
+});
+
 test('Arun has admin privileges and college student access without an organizer document', async () => {
-  const arun = { uid: 'arun', email: 'arun.vsrana@mitsgwl.ac.in' };
+  const arun = { uid: 'arun', email: 'arun.vsrana@mitsgwalior.in' };
   const db = asUser(arun);
   await assertSucceeds(updateDoc(doc(db, 'events', EVENT_ID), { title: 'Admin update' }));
   await assertSucceeds(setDoc(doc(db, 'users', arun.uid), { uid: arun.uid, name: 'Arun' }));
+  await assertSucceeds(setDoc(doc(db, 'clubs', 'club-1', 'joinRequests', arun.uid), { userId: arun.uid, status: 'pending' }));
+  const oldAddress = asUser({ uid: 'old-arun', email: 'arun.vsrana@mitsgwl.ac.in' });
+  await assertFails(updateDoc(doc(oldAddress, 'events', EVENT_ID), { title: 'Not an admin' }));
 });
 
 /* ------------------------------------------------------------------ */

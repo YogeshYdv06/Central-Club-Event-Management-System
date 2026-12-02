@@ -145,7 +145,7 @@ documented in the next section). Rule tests live in `tests/firestore.rules.test.
    design, deployment order and migration notes.
 4. Add organizer emails to the `organizers` collection to grant admin access
    (the default addresses in `firebase-init.js` and `firestore.rules` are always admins).
-   `arun.vsrana@mitsgwl.ac.in` can choose Student or Mentor at sign-in;
+   `arun.vsrana@mitsgwalior.in` can choose Student or Mentor at sign-in;
    deploy the site and Firestore rules for this access to take effect.
 5. Run the Firestore rules tests with `npm run test:rules`. The suite in
    `tests/firestore.rules.test.js` drives the same transaction the browser uses

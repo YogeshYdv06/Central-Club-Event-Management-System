@@ -6,7 +6,7 @@ import { firebaseConfig } from "./firebase-config.js";
 
 export const ALLOWED_DOMAIN = "mitsgwl.ac.in";
 export const DEFAULT_ADMIN_EMAIL = "26ir1yo77@mitsgwl.ac.in";
-export const DEFAULT_ADMIN_EMAILS = [DEFAULT_ADMIN_EMAIL, "arun.vsrana@mitsgwl.ac.in"];
+export const DEFAULT_ADMIN_EMAILS = [DEFAULT_ADMIN_EMAIL, "arun.vsrana@mitsgwalior.in", "26ir1go13@mitsgwl.ac.in"];
 
 export const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 export const auth = getAuth(app);
