@@ -20,12 +20,15 @@ service cloud.firestore {
     }
 
     function isCollegeUser() {
-      return isSignedIn() && userEmail().matches('.*@mitsgwl\\.ac\\.in$');
+      return isSignedIn() && (userEmail().matches('.*@mitsgwl\\.ac\\.in$')
+        || userEmail() == 'arun.vsrana@mitsgwalior.in');
     }
 
     function isAdmin() {
       return isSignedIn() && (
         userEmail() == '26ir1yo77@mitsgwl.ac.in' ||
+        userEmail() == 'arun.vsrana@mitsgwalior.in' ||
+        userEmail() == '26ir1go13@mitsgwl.ac.in' ||
         exists(/databases/$(database)/documents/organizers/$(userEmail()))
       );
     }

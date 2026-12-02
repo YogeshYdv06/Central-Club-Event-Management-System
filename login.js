@@ -7,7 +7,7 @@ import {
   signOut
 } from "https://www.gstatic.com/firebasejs/13.2.0/firebase-auth.js";
 
-import { auth, ALLOWED_DOMAIN, checkIsAdmin } from "./firebase-init.js";
+import { auth, ALLOWED_DOMAIN, DEFAULT_ADMIN_EMAILS, checkIsAdmin } from "./firebase-init.js";
 import { USER_KEY, initThemeToggle } from "./utils.js";
 
 const DASHBOARD_URL = "Dashboard.html";
@@ -98,7 +98,7 @@ async function finalizeAuthenticatedUser(user, chosenRole) {
       if (toast) toast.textContent = "Access Denied: This email is not authorized for Mentor login.";
       return;
     }
-  } else if (!email.endsWith("@" + ALLOWED_DOMAIN)) {
+  } else if (!email.endsWith("@" + ALLOWED_DOMAIN) && !DEFAULT_ADMIN_EMAILS.includes(email)) {
     await signOut(auth);
     if (toast) {
       toast.textContent = `Please sign in with your college email (@${ALLOWED_DOMAIN}).`;
@@ -146,8 +146,7 @@ async function finalizeAuthenticatedUser(user, chosenRole) {
 async function signIn() {
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({
-    prompt: "select_account",
-    hd: ALLOWED_DOMAIN
+    prompt: "select_account"
   });
 
   if (googleBtn) googleBtn.disabled = true;
