@@ -13,7 +13,7 @@ two pages — there is no separate admin panel.
 | `clubs.html` | Club directory — **student** card grid, or **admin** grid + management tools |
 | `club-details.html` | Single club: info, WhatsApp invite/QR, join request |
 | `events.html` | Event directory — **student** hero/grid/rail layout, or **admin** directory + management tools |
-| `event-details.html` | Single event: full details and RSVP |
+| `event-details.html` | Single event: full details; students request to join, organizers approve |
 | `admin-students.html` | Student directory (admins): engaged students, CSV export |
 | `settings.html` | Profile, account, and **Event reminders** (Web Push toggle) |
 
@@ -24,8 +24,9 @@ two pages — there is no separate admin panel.
 - `clubs.html` — hero banner, category chips, club cards (icon, tag, member
   count), "My Clubs" rail, club statistics, join CTA.
 - `events.html` — hero banner, category chips and search, event cards with
-  cover art, date/time/venue, attendee count and a Register button, plus an
-  "Upcoming Events" rail and "Event Categories" tiles.
+  cover art, date/time/venue, attendee count and a **Request to Join** button,
+  plus an "Upcoming Events" rail and "Event Categories" tiles. Requests show as
+  *Requested* until an organizer approves them, then flip to *Registered*.
 
 **Admin / organizer**
 
@@ -34,8 +35,10 @@ two pages — there is no separate admin panel.
   *View members* (with CSV export) and *Delete club*, plus the student
   directory link.
 - `events.html` — keeps the classic event directory and adds inline
-  management: *Post event*, *Edit* / *Delete* on your own events,
+  management: *Post event*, **Join requests** (approve/reject student requests,
+  with a live count badge), *Edit* / *Delete* on your own events,
   *View attendees* and *Download CSV*, together with event statistics.
+  Approving a request registers the student (capacity still enforced).
 
 Attendance and membership lists resolve full student details (roll number,
 year, branch) from `users/{uid}` through `student-lookup.js`.

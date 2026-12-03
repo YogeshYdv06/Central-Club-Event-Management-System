@@ -19,10 +19,11 @@ import { ORGANIZER, STARTER_CLUBS, STARTER_EVENTS } from "./seed-data.js";
 /* Auto-seed on first admin visit                                      */
 /*                                                                     */
 /* Called from the Dashboard, Clubs and Events pages. When an admin    */
-/* opens a page and the collection is EMPTY, the starter content is    */
-/* written once (per browser, via a localStorage guard). Idempotent:   */
-/* existing documents are never touched, and students never trigger    */
-/* it — the security rules only allow admins to create these anyway.   */
+/* opens a page, any MISSING starter documents are topped up once (per */
+/* browser, via a localStorage guard) — even if the campus already has */
+/* its own clubs/events. Idempotent: existing documents are never      */
+/* touched, and students never trigger it — the security rules only    */
+/* allow admins to create these anyway.                                */
 /* ------------------------------------------------------------------ */
 
 // v3 keys: the load is now an idempotent TOP-UP — it adds any missing starter
