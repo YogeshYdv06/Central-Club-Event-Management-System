@@ -19,7 +19,7 @@ import {
   getClubMemberCount,
   isUserInLegacyMembers
 } from "./utils.js";
-import { clubCover } from "./clubs-ui.js";
+import { clubCover } from "./clubs-ui.js?v=20261203b";
 import {
   isDemoMode,
   clearDemoMode,

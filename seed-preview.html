@@ -40,9 +40,9 @@
   </div>
 
   <div class="notice">
-    <b>This is exactly what gets written into Firestore</b> by
-    <b>Clubs → Load starter clubs</b> and <b>Events → Load starter events</b> (admin sign-in),
-    or by <code>npm run seed</code> on the server. The cards below are rendered by the same
+    <b>This is exactly what gets written into Firestore</b> — automatically the first
+    time an admin opens an empty <b>Clubs</b> / <b>Events</b> page, via the
+    <b>Load starter clubs / events</b> buttons, or with <code>npm run seed</code> on the server. The cards below are rendered by the same
     shared renderers the live pages use, from <code>seed-data.js</code> — but this page never
     reads or writes the database. Once seeded, every card is a live Firestore document you can
     edit or delete from the admin UI. Buttons here are inert;
@@ -60,8 +60,8 @@
 <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
 <script type="module">
   import { ORGANIZER, STARTER_CLUBS, STARTER_EVENTS } from "./seed-data.js";
-  import { clubCardHTML } from "./clubs-ui.js";
-  import { eventCardHTML } from "./events-ui.js";
+  import { clubCardHTML } from "./clubs-ui.js?v=20261203b";
+  import { eventCardHTML } from "./events-ui.js?v=20261203b";
   import { esc, safeHttpUrl } from "./utils.js";
 
   document.getElementById("organizerStrip").innerHTML = `

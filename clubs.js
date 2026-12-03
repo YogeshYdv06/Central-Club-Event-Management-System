@@ -35,7 +35,7 @@ import {
   sanitizeCsvCell,
   isSignedInAsStudent
 } from "./utils.js";
-import { clubCardHTML, myClubItemHTML } from "./clubs-ui.js";
+import { clubCardHTML, myClubItemHTML } from "./clubs-ui.js?v=20261203b";
 import { isValidLocalCover } from "./seed-data.js";
 import { seedStarterClubs, seedSummary } from "./seed-firestore.js";
 import {
@@ -170,6 +170,31 @@ function reveal() {
 
 /* ---------- data loading ---------- */
 
+// First admin visit to an EMPTY directory: write the starter clubs into
+// Firestore automatically (once per browser, idempotent — existing clubs
+// are never touched). Students then see them immediately. The manual
+// "Load starter clubs" button stays available for re-runs/top-ups.
+const AUTOSEED_CLUBS_KEY = "mitsconnect_autoseed_clubs";
+async function maybeAutoSeedClubs() {
+  if (!isAdmin || allClubs.length > 0) return false;
+  try {
+    if (localStorage.getItem(AUTOSEED_CLUBS_KEY)) return false;
+    localStorage.setItem(AUTOSEED_CLUBS_KEY, "1");
+  } catch {
+    return false; // storage unavailable — leave it to the manual button
+  }
+  try {
+    const result = await seedStarterClubs();
+    if (result.created > 0) {
+      toast(`Directory was empty — ${result.created} starter clubs added automatically. Edit or delete them like any club.`, 5200);
+      return true;
+    }
+  } catch (error) {
+    console.warn("Auto-seed clubs failed:", error);
+  }
+  return false;
+}
+
 async function loadClubsAndStats() {
   if (gridEl) gridEl.innerHTML = '<p class="empty">Loading campus clubs…</p>';
 
@@ -182,6 +207,12 @@ async function loadClubsAndStats() {
 
     allClubs = clubsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
     joinedClubIds = new Set(joinedSnap ? joinedSnap.docs.map((d) => d.id) : []);
+
+    // Empty backend + admin visitor → seed once, then show the fresh rows.
+    if (await maybeAutoSeedClubs()) {
+      const fresh = await getDocs(collection(db, "clubs"));
+      allClubs = fresh.docs.map((d) => ({ id: d.id, ...d.data() }));
+    }
 
     if (isAdmin) await loadPendingCounts();
 
