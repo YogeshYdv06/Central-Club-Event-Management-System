@@ -291,6 +291,10 @@
       <div class="admin-actions">
         <a class="btn" href="admin-students.html" style="display:inline-flex;align-items:center;">Student directory</a>
         <button class="btn" id="seedEventsBtn" type="button" title="Write the starter domain events into Firestore (skips ones that already exist)">Load starter events</button>
+        <button class="btn ghost" id="requestsBtn" type="button" title="Approve or reject student requests to join events">
+          <i data-lucide="user-check"></i> Join requests
+          <span class="count-pill" id="reqCount" hidden>0</span>
+        </button>
         <button class="btn" id="addBtn" type="button">+ Post event</button>
       </div>
     </div>
@@ -385,10 +389,22 @@
       </div>
     </div>
   </div>
+
+  <!-- Event join requests (admins only) -->
+  <div class="modal" id="requestsModal" hidden>
+    <div class="mform" role="dialog" aria-modal="true" aria-labelledby="reqTitle">
+      <h2 id="reqTitle">Event join requests</h2>
+      <p class="ci-hint">Approve a request to register the student for the event (capacity still applies), or reject it. Mirrors club membership approval.</p>
+      <div id="requestsBody"><p class="empty">Loading requests…</p></div>
+      <div class="btns">
+        <button type="button" class="btn ghost" data-close-req>Close</button>
+      </div>
+    </div>
+  </div>
 </div>
 
 <div class="toast" id="toast" role="status"></div>
 <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
-<script type="module" src="./events.js?v=20261203e"></script>
+<script type="module" src="./events.js?v=20261203f"></script>
 </body>
 </html>

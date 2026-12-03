@@ -142,7 +142,8 @@ export function eventCardHTML(ev, opts = {}) {
     mine = false,
     past = false,
     busy = false,
-    waitlisted = false
+    waitlisted = false,
+    requested = false
   } = opts;
 
   const cat = eventCategory(ev);
@@ -157,6 +158,7 @@ export function eventCardHTML(ev, opts = {}) {
   const taglineHTML = tagParts.map((w) => `<span>${esc(w)}</span>`).join('<i class="dot-sep">•</i>');
   const desc = ev.description || (ev.club ? `Hosted by ${ev.club}. Join fellow students for an unforgettable experience!` : "Join fellow students at MITS for this campus event.");
 
+  // Students request to join; an organizer approves (mirrors club membership).
   let action;
   if (past) {
     action = '<span class="ev-btn off">Ended</span>';
@@ -164,17 +166,13 @@ export function eventCardHTML(ev, opts = {}) {
     action = `<button class="ev-btn on" type="button" data-rsvp="${esc(ev.id)}" ${busy ? "disabled" : ""} title="Click to cancel registration">
         <i data-lucide="check"></i> Registered
       </button>`;
-  } else if (waitlisted) {
-    action = `<button class="ev-btn" type="button" data-rsvp="${esc(ev.id)}" ${busy ? "disabled" : ""} title="You're on the waitlist — a free spot will be claimed automatically. Click to leave.">
-        <i data-lucide="clock"></i> Waiting
-      </button>`;
-  } else if (full) {
-    action = `<button class="ev-btn" type="button" data-rsvp="${esc(ev.id)}" ${busy ? "disabled" : ""} title="Event is full — join the waitlist to claim the next free spot automatically">
-        Join Waitlist <i data-lucide="arrow-right"></i>
+  } else if (requested) {
+    action = `<button class="ev-btn waiting" type="button" data-cancel-request="${esc(ev.id)}" ${busy ? "disabled" : ""} title="Awaiting organizer approval — click to cancel your request">
+        <i data-lucide="clock"></i> Requested
       </button>`;
   } else {
-    action = `<button class="ev-btn" type="button" data-rsvp="${esc(ev.id)}" ${busy ? "disabled" : ""}>
-        Register <i data-lucide="arrow-right"></i>
+    action = `<button class="ev-btn" type="button" data-request="${esc(ev.id)}" ${busy ? "disabled" : ""} title="Request to join — an organizer will approve it">
+        Request to Join <i data-lucide="arrow-right"></i>
       </button>`;
   }
 
@@ -182,8 +180,8 @@ export function eventCardHTML(ev, opts = {}) {
     ? '<span class="ev-flag past">Ended</span>'
     : mine
       ? '<span class="ev-flag">Going ✓</span>'
-      : waitlisted
-        ? '<span class="ev-flag">On Waitlist</span>'
+      : requested
+        ? '<span class="ev-flag">Requested</span>'
         : "";
 
   const dateText = ev.date ? fmtShortDate(ev.date) : "Date TBA";

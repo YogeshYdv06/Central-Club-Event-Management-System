@@ -10,7 +10,7 @@
  *
  * Bump VERSION whenever you change this file so clients drop old caches.
  */
-const VERSION = "mitsconnect-v15";
+const VERSION = "mitsconnect-v16";
 const STATIC_CACHE = `${VERSION}-static`;
 const PAGE_CACHE = `${VERSION}-pages`;
 

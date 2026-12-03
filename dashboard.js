@@ -28,12 +28,13 @@ import {
   seedOutcome,
   STARTER_CLUB_ID,
   STARTER_EVENT_ID
-} from "./seed-firestore.js?v=20261203e";
+} from "./seed-firestore.js?v=20261203f";
 import {
   toggleEventRsvp,
   rsvpErrorMessage,
   autoClaimWaitlistSpots
 } from "./rsvp-client.js?v=20261202b";
+import { requestEventJoin, cancelEventRequest } from "./event-requests-client.js?v=20261203f";
 import {
   isDemoMode,
   clearDemoMode,
@@ -80,6 +81,8 @@ let joinedClubIds = new Set();
 let notifications = [];
 const readNotifIds = new Set();
 const inFlightRsvps = new Set();
+let myRequests = new Set(); // event ids the student has a pending join request for
+let isAdminUser = false; // organizers register directly; students request
 let unsubs = [];
 
 /**
@@ -146,6 +149,7 @@ function stopLiveData() {
     try { fn(); } catch { /* ignore */ }
   });
   unsubs = [];
+  myRequests = new Set();
 }
 
 /* ---------- authentication ---------- */
@@ -225,6 +229,7 @@ onAuthStateChanged(auth, async (user) => {
   try {
     const uid = user.uid;
     const isAdmin = isSignedInAsStudent(user) ? false : await checkIsAdmin(user);
+    isAdminUser = isAdmin;
     // Even when the organizer picked the Student tab, their account can still
     // publish the starter content — the rules gate writes by account, not tab.
     canSeed = isAdmin || (await checkIsAdmin(user));
@@ -393,6 +398,24 @@ function startLiveData() {
     )
   );
 
+  // 2b. Live "my pending event join requests" (collection-group, self only).
+  //     Approval removes the request and the RSVP listener above flips the
+  //     card to Registered automatically.
+  unsubs.push(
+    onSnapshot(
+      query(collectionGroup(db, "eventRequests"), where("userId", "==", me?.uid || "___none___")),
+      (snap) => {
+        myRequests = new Set();
+        snap.forEach((d) => {
+          const eid = d.ref.parent?.parent?.id;
+          if (eid && (d.data().status || "pending") === "pending") myRequests.add(eid);
+        });
+        renderAll();
+      },
+      (err) => console.warn("Event requests notice:", err)
+    )
+  );
+
   // 3. Live clubs
   unsubs.push(
     onSnapshot(
@@ -538,13 +561,19 @@ function renderCards(list) {
       const t = themeFor(e.club);
       const p = parts(e.date);
 
+      const requested = myRequests.has(e.id);
       let btn;
       if (mine) {
         btn = `<button class="btn btn-green" type="button" data-rsvp="${esc(e.id)}" ${busy ? "disabled" : ""} title="Click to cancel your RSVP">Registered ✓</button>`;
-      } else if (full) {
-        btn = `<button class="btn" type="button" disabled>Event Full</button>`;
+      } else if (isAdminUser) {
+        // Organizers register directly; students go through request → approval.
+        btn = full
+          ? `<button class="btn" type="button" disabled>Event Full</button>`
+          : `<button class="btn ${t.btn}" type="button" data-rsvp="${esc(e.id)}" ${busy ? "disabled" : ""}>Register Now <i data-lucide="arrow-right"></i></button>`;
+      } else if (requested) {
+        btn = `<button class="btn btn-amber" type="button" data-cancel-request="${esc(e.id)}" ${busy ? "disabled" : ""} title="Awaiting organizer approval — click to cancel your request">Requested ⏳</button>`;
       } else {
-        btn = `<button class="btn ${t.btn}" type="button" data-rsvp="${esc(e.id)}" ${busy ? "disabled" : ""}>Register Now <i data-lucide="arrow-right"></i></button>`;
+        btn = `<button class="btn ${t.btn}" type="button" data-request="${esc(e.id)}" ${busy ? "disabled" : ""}>Request to Join <i data-lucide="arrow-right"></i></button>`;
       }
 
       const detailsUrl = `event-details.html?id=${encodeURIComponent(e.id)}`;
@@ -841,6 +870,50 @@ document.addEventListener("click", async (ev) => {
   if (comingSoon) {
     ev.preventDefault();
     notify(`${comingSoon.dataset.comingSoon} page is coming soon.`);
+    return;
+  }
+
+  // Student event join request / cancel (mirrors club membership requests).
+  const reqBtn = ev.target.closest("button[data-request]");
+  const cancelReqBtn = ev.target.closest("button[data-cancel-request]");
+  if ((reqBtn || cancelReqBtn) && me) {
+    const btn = reqBtn || cancelReqBtn;
+    const id = reqBtn ? reqBtn.dataset.request : cancelReqBtn.dataset.cancelRequest;
+    if (inFlightRsvps.has(id)) return;
+    const title = events.find((e) => e.id === id)?.title || "event";
+
+    if (isDemoMode()) {
+      if (reqBtn) myRequests.add(id); else myRequests.delete(id);
+      notify(reqBtn ? `Request sent for ${title}! (demo)` : `Join request cancelled for ${title}. (demo)`, "success");
+      renderAll();
+      return;
+    }
+
+    inFlightRsvps.add(id);
+    btn.disabled = true;
+    try {
+      if (reqBtn) {
+        const result = await requestEventJoin(id);
+        myRequests.add(id);
+        notify(
+          result.already
+            ? `Your request for ${title} is already pending approval.`
+            : `Request sent for ${title}! Awaiting organizer approval.`,
+          "success"
+        );
+      } else {
+        await cancelEventRequest(id);
+        myRequests.delete(id);
+        notify(`Join request cancelled for ${title}.`, "success");
+      }
+      renderAll();
+    } catch (error) {
+      console.error("Event request error:", error);
+      notify(rsvpErrorMessage(error), "error");
+    } finally {
+      inFlightRsvps.delete(id);
+      if (btn.isConnected) btn.disabled = false;
+    }
     return;
   }
 

@@ -259,6 +259,21 @@ service cloud.firestore {
       }
 
       // ------------------------------------------------------------------
+      // Event join requests — the event analogue of club joinRequests.
+      // A student asks to attend (status 'pending'); an organizer approves
+      // (which creates the student's RSVP through the paired-counter rules
+      // above, capacity still enforced) or rejects. Mirrors clubs exactly.
+      // ------------------------------------------------------------------
+      match /eventRequests/{uid} {
+        allow read: if isAdmin() || (isCollegeUser() && request.auth.uid == uid);
+        allow create: if (isCollegeUser() || isAdmin())
+          && request.auth.uid == uid
+          && request.resource.data.userId == uid
+          && request.resource.data.status == 'pending';
+        allow update: if isAdmin();
+        allow delete: if isAdmin() || (isCollegeUser() && request.auth.uid == uid);
+      }
+
       // ------------------------------------------------------------------
       // Admin-only secrets for the event. The venue check-in code MUST live
       // here — every student can read the event document, and a code sitting
@@ -324,6 +339,14 @@ service cloud.firestore {
     // waiting on?" powers the auto-claim sweep in rsvp-client.js.
     match /{path=**}/waitlist/{uid} {
       allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+    }
+
+    // Collection group query for event join requests: admins list every
+    // pending request (Requests inbox); a student may query their own. The
+    // student branch keys on the userId FIELD so a where('userId','==',uid)
+    // query is provable by the rules (a doc-id check would not be).
+    match /{path=**}/eventRequests/{uid} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
     }
 
     // Collection group query for club members.
