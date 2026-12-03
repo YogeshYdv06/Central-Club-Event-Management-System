@@ -45,6 +45,13 @@
     .desc-box p { font-size: 15px; color: #e2e8f0; line-height: 1.7; white-space: pre-wrap; background: rgba(255,255,255,0.03); padding: 18px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.06); }
     .footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; padding-top: 20px; border-top: 1px solid rgba(255,255,255,0.12); }
     .organizer { font-size: 13px; color: #94a3b8; }
+    .organizer-contact { display: flex; flex-wrap: wrap; gap: 10px 16px; margin-top: 8px; font-size: 13px; }
+    .organizer-contact a { color: #a5b4fc; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
+    .organizer-contact a:hover { color: #c7d2fe; text-decoration: underline; }
+    .organizer-contact a.wa { color: #4ade80; }
+    .organizer-contact a.wa:hover { color: #86efac; }
+    .event-cover { border-radius: 14px; overflow: hidden; margin-bottom: 22px; border: 1px solid rgba(255,255,255,0.08); }
+    .event-cover img { display: block; width: 100%; max-height: 300px; object-fit: cover; }
     .rsvp-btn { background: linear-gradient(135deg, #6366f1, #8b5cf6); color: white; border: none; padding: 12px 24px; border-radius: 10px; font-size: 15px; font-weight: 600; cursor: pointer; transition: opacity 0.2s; }
     .rsvp-btn:hover:not(:disabled) { opacity: 0.9; }
     .rsvp-btn.going { background: #10b981; }
@@ -77,6 +84,7 @@
     <div id="loading">Loading event details...</div>
 
     <div id="eventCard" class="card" hidden>
+      <div class="event-cover" id="eventCoverWrap" hidden><img id="eventCoverImg" alt=""></div>
       <span id="clubBadge" class="badge">General</span>
       <h1 id="eventTitle">Event Title</h1>
 
@@ -105,7 +113,13 @@
       </div>
 
       <div class="footer">
-        <div class="organizer" id="eventOrganizer">Posted by Mentor</div>
+        <div>
+          <div class="organizer" id="eventOrganizer">Posted by Mentor</div>
+          <div class="organizer-contact" id="organizerContact" hidden>
+            <a id="organizerEmail" href="#" hidden>✉️ <span></span></a>
+            <a id="organizerWhatsapp" class="wa" href="#" target="_blank" rel="noopener" hidden>💬 Join WhatsApp group</a>
+          </div>
+        </div>
         <div class="foot-actions">
           <div class="share-row" id="shareRow" hidden>
             <button id="shareBtn" class="share-btn" type="button">Share</button>
@@ -138,7 +152,8 @@
       claimWaitlistSpot,
       submitCheckin
     } from "/rsvp-client.js?v=20261202b";
-    import { fmtDate, fmtTime, todayStr, showToast, esc } from "/utils.js";
+    import { fmtDate, fmtTime, todayStr, showToast, esc, safeHttpUrl } from "/utils.js";
+    import { eventCover } from "/events-ui.js";
     import {
       isDemoMode,
       clearDemoMode,
@@ -199,7 +214,44 @@
       document.getElementById("eventDesc").textContent =
         eventData.description || "No additional details provided for this event.";
       document.getElementById("eventOrganizer").textContent =
-        `Posted by: ${eventData.createdByName || "Mentor"}`;
+        `Posted by: ${eventData.createdByName || eventData.organizer?.name || "Mentor"}`;
+
+      // Cover banner — same resolution as the directory card (explicit URL,
+      // bundled localCover, or the themed category illustration).
+      const coverWrap = document.getElementById("eventCoverWrap");
+      const coverImg = document.getElementById("eventCoverImg");
+      if (coverWrap && coverImg) {
+        const src = eventCover(eventData);
+        if (src) {
+          coverImg.src = src;
+          coverImg.alt = eventData.title || "Event cover";
+          coverWrap.hidden = false;
+        } else {
+          coverWrap.hidden = true;
+        }
+      }
+
+      // Organizer contact (email + WhatsApp group) — rendered only when the
+      // event document carries it; nothing is hardcoded on this page.
+      const org = eventData.organizer || {};
+      const orgEmail = typeof org.email === "string" ? org.email.trim() : "";
+      const orgWa = safeHttpUrl(org.whatsappUrl || "");
+      const contactRow = document.getElementById("organizerContact");
+      const emailEl = document.getElementById("organizerEmail");
+      const waEl = document.getElementById("organizerWhatsapp");
+      if (emailEl) {
+        emailEl.hidden = !orgEmail;
+        if (orgEmail) {
+          emailEl.href = `mailto:${encodeURIComponent(orgEmail)}`;
+          emailEl.querySelector("span").textContent = orgEmail;
+        }
+      }
+      if (waEl) {
+        waEl.hidden = !orgWa;
+        if (orgWa) waEl.href = orgWa;
+      }
+      if (contactRow) contactRow.hidden = !orgEmail && !orgWa;
+
       wireShare();
     }
 

@@ -91,6 +91,9 @@
           <button class="btn ghost" type="button" id="createClubBtn">
             <i data-lucide="plus"></i> Create club
           </button>
+          <button class="btn ghost" type="button" id="seedClubsBtn" title="Write the starter domain clubs into Firestore (skips ones that already exist)">
+            <i data-lucide="database"></i> Load starter clubs
+          </button>
           <button class="btn ghost" type="button" id="requestsBtn">
             <i data-lucide="user-check"></i> Join requests
             <span class="count-pill" id="reqCount">0</span>
@@ -213,6 +216,10 @@
         <input name="icon" maxlength="20" placeholder="code, palette, trophy, book-open, users, leaf">
         <small>Optional Lucide icon name. Leave blank to pick one from the category.</small>
       </label>
+      <label class="fld">Card background (optional)
+        <input name="cover" maxlength="200" placeholder="https://… or assets/events/bg-technical.jpg">
+        <small>Image URL or a bundled background: bg-technical, bg-cultural, bg-sports, bg-literary, bg-social, bg-innovation (in assets/events/). Blank = colour gradient only.</small>
+      </label>
       <label class="fld">Description
         <textarea name="desc" rows="3" maxlength="500" required placeholder="What does this club do?"></textarea>
       </label>
@@ -277,6 +284,6 @@
 
 <div class="toast" id="toast" role="status"></div>
 <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
-<script type="module" src="./clubs.js?v=20261127d"></script>
+<script type="module" src="./clubs.js?v=20261203a"></script>
 </body>
 </html>

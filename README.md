@@ -62,12 +62,44 @@ document exists.
 Fields the cards use (all optional except the ones the form requires):
 
 - **Club**: `id`, `name`, `cat`, `desc`, `theme` (card colour), `icon` (Lucide
-  name), `membersCount` / `members`, `leader`, `contactPhone`, `whatsappUrl`.
+  name), `membersCount` / `members`, `leader`, `contactPhone`, `whatsappUrl`,
+  `localCover` / `coverUrl` (optional card background).
 - **Event**: `title`, `club`, `cat`, `date`, `time`, `location`, `capacity`,
   `rsvpCount` (transactional attendee counter, created as `0`), `description`,
-  `createdBy`, `createdByName`; attendee rows come from `events/{id}/rsvps`.
+  `createdBy`, `createdByName`, `organizer` (`{name, email, whatsappUrl}` —
+  shown on the event page), `image` / `localCover` (cover background);
+  attendee rows come from `events/{id}/rsvps`.
 
 Every page still requires a real Google sign-in — there is no bypass.
+
+## Starter clubs & events — seeded into the backend, never hardcoded
+
+`seed-data.js` defines a starter set spanning **every domain** (Technical,
+Cultural, Sports, Literary, Social, General): 7 clubs and 7 flagship events,
+each led by **Yogesh Yadav** (`26ir1yo77@gmail.com`) with the campus WhatsApp
+invite link, and each carrying a generated domain background from
+`assets/events/bg-*.jpg`. The module is *data only* — no page renders it
+directly. It is written **into Firestore** by either path:
+
+1. **In the portal (no setup):** sign in as an admin, then
+   **Clubs → Load starter clubs** and **Events → Load starter events**.
+   The writes go through the ordinary client SDK and `firestore.rules`
+   (`seed-firestore.js`), owned by the signed-in admin.
+2. **From a terminal / CI:** `npm run seed` (or `npm run seed:dry` to preview)
+   using `scripts/seed-campus-data.mjs` with the same service-account
+   credentials as the reminders script (`FIREBASE_SERVICE_ACCOUNT` or
+   `GOOGLE_APPLICATION_CREDENTIALS`). Events are owned by `--uid`, or the
+   account behind `--email` (default: the portal's default admin).
+
+Both paths are **idempotent** — documents whose id already exists are skipped,
+never overwritten (the script's `--force` refreshes content but preserves
+`rsvpCount`, membership counters, ownership and `createdAt`). Once seeded,
+every club/event is an ordinary Firestore document: edit it (including its
+background and WhatsApp link) or delete it from the admin UI like any other.
+`npm run test:seed` validates the dataset offline against the rules'
+constraints and the card renderers. `seed-preview.html` (`/seed-preview`)
+renders the same dataset with the live card renderers so you can see the
+backgrounds and layout without signing in — it never touches Firestore.
 
 `preview-server.py` only maps friendly URLs to the real pages:
 

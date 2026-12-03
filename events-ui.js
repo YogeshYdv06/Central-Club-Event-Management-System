@@ -92,6 +92,12 @@ function resolveCoverImage(ev, cat) {
   return (CATEGORIES[cat] || CATEGORIES.general).cover;
 }
 
+/** Public cover resolver (explicit URL → bundled localCover → category art).
+ *  Used by the event-details page so its banner matches the directory card. */
+export function eventCover(ev) {
+  return resolveCoverImage(ev, eventCategory(ev));
+}
+
 /** Picks the card colour variant (matches the reference design's 6 distinct gradients). */
 function resolveCardVariant(ev, cat) {
   if (ev?.variant) return ev.variant;

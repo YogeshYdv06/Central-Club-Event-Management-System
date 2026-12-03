@@ -19,6 +19,7 @@ import {
   getClubMemberCount,
   isUserInLegacyMembers
 } from "./utils.js";
+import { clubCover } from "./clubs-ui.js";
 import {
   isDemoMode,
   clearDemoMode,
@@ -176,14 +177,26 @@ async function fetchClubDetails() {
     if ($("#clubName")) $("#clubName").textContent = club.name || club.title || "Campus Club";
     if ($("#clubDesc")) $("#clubDesc").textContent = club.desc || club.description || "No description provided.";
 
+    // Optional hero background — the club's Firestore cover (local bundled
+    // illustration or https URL) under the usual indigo gradient overlay.
+    const heroEl = $(".club-hero");
+    const cover = clubCover(club);
+    if (heroEl && cover) {
+      heroEl.style.background =
+        `linear-gradient(135deg, rgba(30,27,75,.92), rgba(49,46,129,.72)), url("${encodeURI(cover)}") center/cover no-repeat`;
+    }
+
     const leaderName = club.leader?.name || "Not Assigned";
     const leaderEmail = club.leader?.email || "N/A";
     const contactPhone = club.contactPhone || "N/A";
 
     const leadershipListEl = $("#leadershipList");
     if (leadershipListEl) {
+      const emailHTML = leaderEmail !== "N/A"
+        ? `<a href="mailto:${esc(leaderEmail)}" style="color:#c7d2fe;">${esc(leaderEmail)}</a>`
+        : "N/A";
       leadershipListEl.innerHTML = `
-        <li><strong>Club Leader:</strong> <span>${esc(leaderName)} (${esc(leaderEmail)})</span></li>
+        <li><strong>Club Leader:</strong> <span>${esc(leaderName)} (${emailHTML})</span></li>
         <li><strong>Contact Phone:</strong> <span>${esc(contactPhone)}</span></li>
         <li><strong>Members Count:</strong> <span>${memberCount} Active</span></li>
       `;

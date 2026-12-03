@@ -1,7 +1,8 @@
 // Shared club card markup used by the Clubs directory (clubs.js).
 // Keeping it here means the live page and any preview render exactly the same card.
 
-import { esc, getClubMemberCount } from "./utils.js";
+import { esc, getClubMemberCount, safeHttpUrl } from "./utils.js";
+import { isValidLocalCover } from "./seed-data.js";
 
 const VALID_THEMES = new Set(["blue", "purple", "green", "orange", "pink", "teal"]);
 
@@ -48,6 +49,19 @@ export function clubDetailsHref(club) {
 }
 
 /**
+ * Optional card background: an explicit http(s) URL (coverUrl/cover/image)
+ * or a bundled illustration (localCover, e.g. "assets/events/bg-technical.jpg").
+ * Returns "" when the club has no valid background — the themed gradient
+ * alone is used, exactly as before.
+ */
+export function clubCover(club) {
+  const explicit = safeHttpUrl(club?.coverUrl || club?.cover || club?.image || "");
+  if (explicit) return explicit;
+  const local = String(club?.localCover || "").trim();
+  return isValidLocalCover(local) ? local : "";
+}
+
+/**
  * One club card.
  * opts: { joined, isAdmin, pending }
  */
@@ -60,6 +74,9 @@ export function clubCardHTML(club, opts = {}) {
   const theme = themeForClub(club);
   const icon = iconForClub(club);
   const href = clubDetailsHref(club);
+  const cover = clubCover(club);
+  const coverClass = cover ? " has-cover" : "";
+  const coverStyle = cover ? ` style="--club-cover:url('${esc(cover)}')"` : "";
 
   const pendingChip =
     isAdmin && pending > 0
@@ -83,7 +100,7 @@ export function clubCardHTML(club, opts = {}) {
       : `<a class="btn" href="${href}">Join Club <i data-lucide="arrow-right"></i></a>`;
 
   return `
-    <article class="card ${theme}" data-club="${esc(club.id)}">
+    <article class="card ${theme}${coverClass}" data-club="${esc(club.id)}"${coverStyle}>
       <div class="card-top">
         <div class="ico"><i data-lucide="${icon}"></i></div>
         <span class="tag">${esc(cat)}</span>

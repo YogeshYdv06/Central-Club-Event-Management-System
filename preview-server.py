@@ -32,6 +32,7 @@ ROUTES = {
     "/certificates": "/certificates.html",
     "/credits": "/certificates.html",
     "/settings": "/settings.html",
+    "/seed-preview": "/seed-preview.html",
 }
 
 

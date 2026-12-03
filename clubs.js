@@ -36,6 +36,8 @@ import {
   isSignedInAsStudent
 } from "./utils.js";
 import { clubCardHTML, myClubItemHTML } from "./clubs-ui.js";
+import { isValidLocalCover } from "./seed-data.js";
+import { seedStarterClubs, seedSummary } from "./seed-firestore.js";
 import {
   isDemoMode,
   clearDemoMode,
@@ -479,6 +481,30 @@ gridEl?.addEventListener("click", async (ev) => {
 /* ----- create / edit club ----- */
 document.getElementById("createClubBtn")?.addEventListener("click", () => openClubModal(null));
 
+// One-click starter content: writes the domain clubs from seed-data.js into
+// Firestore (idempotent — existing clubs are skipped, never overwritten).
+// After this, every card is a live backend document like any manually
+// created club: editable and deletable right here.
+const seedClubsBtn = document.getElementById("seedClubsBtn");
+seedClubsBtn?.addEventListener("click", async () => {
+  if (!isAdmin) return;
+  const ok = confirm(
+    "Add the starter clubs (Technical, Cultural, Sports, Literary, Social, General) to Firestore?\n\nExisting clubs are never changed or duplicated."
+  );
+  if (!ok) return;
+  seedClubsBtn.disabled = true;
+  try {
+    const result = await seedStarterClubs();
+    toast(seedSummary("clubs", result), 4200);
+    await loadClubsAndStats();
+  } catch (error) {
+    console.error("Seed clubs failed:", error);
+    toast("Could not add starter clubs. Check admin permissions.");
+  } finally {
+    seedClubsBtn.disabled = false;
+  }
+});
+
 function openClubModal(club) {
   if (!clubForm) return;
   editingClubId = club ? club.id : null;
@@ -500,6 +526,7 @@ function openClubModal(club) {
     f.leaderEmail.value = club.leader?.email || "";
     f.contactPhone.value = club.contactPhone || "";
     f.whatsappUrl.value = club.whatsappUrl && club.whatsappUrl !== "#" ? club.whatsappUrl : "";
+    if (f.cover) f.cover.value = club.coverUrl || club.localCover || "";
     f.name.focus();
   } else {
     clubModalTitle.textContent = "Create club";
@@ -535,6 +562,14 @@ clubForm?.addEventListener("submit", async (ev) => {
     return toast("WhatsApp URL must start with http:// or https://");
   }
 
+  // Optional card background: an http(s) image URL or a bundled illustration
+  // path (assets/events/… or assets/clubs/…). Blank clears the background.
+  const rawCover = f.cover ? f.cover.value.trim() : "";
+  const coverHttp = safeHttpUrl(rawCover);
+  if (rawCover && !coverHttp && !isValidLocalCover(rawCover)) {
+    return toast("Background must be an http(s) URL or a path like assets/events/bg-technical.jpg");
+  }
+
   const payload = {
     name,
     cat: f.cat.value,
@@ -544,6 +579,8 @@ clubForm?.addEventListener("submit", async (ev) => {
     leader: { name: f.leaderName.value.trim(), email: f.leaderEmail.value.trim() },
     contactPhone: f.contactPhone.value.trim(),
     whatsappUrl: rawWa ? safeHttpUrl(rawWa) : "",
+    coverUrl: coverHttp,
+    localCover: !coverHttp && isValidLocalCover(rawCover) ? rawCover : "",
     updatedAt: serverTimestamp()
   };
 
