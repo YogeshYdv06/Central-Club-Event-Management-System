@@ -20,6 +20,7 @@ import {
 
 import { auth, db, checkIsAdmin } from "./firebase-init.js";
 import { ensureStudentProfile } from "./student-profile.js";
+import { autoSeedClubsIfEmpty, autoSeedEventsIfEmpty } from "./seed-firestore.js?v=20261203c";
 import {
   toggleEventRsvp,
   rsvpErrorMessage,
@@ -61,6 +62,7 @@ const markAllReadBtn = document.getElementById("markAllReadBtn");
 const toastBox = document.getElementById("toastBox");
 
 let me = null;
+let amAdmin = false;
 let events = [];
 let clubs = [];
 let rsvps = {}; // { eventId: [uid, ...] }
@@ -213,6 +215,7 @@ onAuthStateChanged(auth, async (user) => {
   try {
     const uid = user.uid;
     const isAdmin = isSignedInAsStudent(user) ? false : await checkIsAdmin(user);
+    amAdmin = isAdmin;
     const role = isAdmin ? "Admin" : "Student";
 
     const userRef = doc(db, "users", uid);
@@ -307,6 +310,35 @@ function updateCreditsAndCerts(credits, certs) {
 function startLiveData() {
   if (!me) return;
 
+  // First admin landing on an empty campus: load the starter clubs/events
+  // into Firestore right here so the dashboard (and every student) has
+  // content immediately. The live listeners below pick the new rows up.
+  if (amAdmin) {
+    Promise.all([
+      autoSeedClubsIfEmpty(true),
+      autoSeedEventsIfEmpty(me, true)
+    ]).then(([clubsResult, eventsResult]) => {
+      const added = [];
+      if (clubsResult) added.push(`${clubsResult.created} clubs`);
+      if (eventsResult) added.push(`${eventsResult.created} events`);
+      if (added.length) {
+        notify(`Your campus was empty — ${added.join(" and ")} added automatically. Manage them from the Clubs and Events pages.`, "success");
+      }
+    }).catch((err) => console.warn("Auto-seed warning:", err));
+  }
+
+  // Surface the real reason an empty dashboard stays empty: accounts
+  // outside the college domains (@mitsgwl.ac.in / @mitsgwalior.in) are
+  // denied by firestore.rules, which used to look like "no events yet".
+  let accessWarned = false;
+  const warnIfAccessDenied = (err) => {
+    if (accessWarned) return;
+    if (err?.code === "permission-denied" || /permission/i.test(String(err?.message || ""))) {
+      accessWarned = true;
+      notify("This portal only allows college accounts (@mitsgwl.ac.in / @mitsgwalior.in). Log out and sign in with your college ID — personal Gmail logins cannot see clubs or events.", "error");
+    }
+  };
+
   // 1. Live events — students only see events flagged public (rules make
   //    the where() provable); sort client-side so no composite index is
   //    required.
@@ -320,6 +352,7 @@ function startLiveData() {
       },
       (err) => {
         console.warn("Events read notice:", err);
+        warnIfAccessDenied(err);
         renderAll();
       }
     )
@@ -354,6 +387,7 @@ function startLiveData() {
       },
       (err) => {
         console.warn("Clubs read notice:", err);
+        warnIfAccessDenied(err);
         renderAll();
       }
     )

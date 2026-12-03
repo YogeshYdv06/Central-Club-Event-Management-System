@@ -67,7 +67,7 @@ import {
   FILTER_CATEGORIES
 } from "./events-ui.js?v=20261203b";
 import { isValidLocalCover } from "./seed-data.js";
-import { seedStarterEvents, seedSummary } from "./seed-firestore.js";
+import { seedStarterEvents, seedSummary, autoSeedEventsIfEmpty } from "./seed-firestore.js?v=20261203c";
 
 const $ = (id) => document.getElementById(id);
 const toastEl = $("toast");
@@ -252,29 +252,6 @@ function cleanupListeners() {
   rsvpUnsubs = {};
 }
 
-// First admin visit to an EMPTY directory: write the starter events into
-// Firestore automatically (once per browser, idempotent — existing events
-// are never touched). The live onSnapshot below picks the new rows up by
-// itself; the manual "Load starter events" button stays available.
-const AUTOSEED_EVENTS_KEY = "mitsconnect_autoseed_events";
-async function maybeAutoSeedEvents() {
-  if (!isAdmin || !me || events.length > 0) return;
-  try {
-    if (localStorage.getItem(AUTOSEED_EVENTS_KEY)) return;
-    localStorage.setItem(AUTOSEED_EVENTS_KEY, "1");
-  } catch {
-    return; // storage unavailable — leave it to the manual button
-  }
-  try {
-    const result = await seedStarterEvents(me);
-    if (result.created > 0) {
-      toast(`Directory was empty — ${result.created} starter events added automatically. Edit or delete them like any event.`, 5200);
-    }
-  } catch (error) {
-    console.warn("Auto-seed events failed:", error);
-  }
-}
-
 function startListeners() {
   if (isAdmin) {
     // Admin: one live query for events + a collection-group read for every RSVP.
@@ -282,7 +259,15 @@ function startListeners() {
       query(collection(db, "events"), orderBy("date")),
       (snap) => {
         events = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        maybeAutoSeedEvents();
+        // Empty backend + admin visitor → seed once (shared guard with the
+        // Dashboard/Clubs pages); this live listener picks the new rows up.
+        if (isAdmin && events.length === 0) {
+          autoSeedEventsIfEmpty(me, true, true).then((result) => {
+            if (result) {
+              toast(`Directory was empty — ${result.created} starter events added automatically. Edit or delete them like any event.`, 5200);
+            }
+          });
+        }
         // One-time backfill: events created before the visibility flag keep
         // working because rules treat a missing `public` as visible — mirror
         // that into the field so student queries (where public==true) see them.

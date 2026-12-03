@@ -8,12 +8,75 @@
 // documents are ordinary backend rows — edit/delete them from the portal.
 import { db } from "./firebase-init.js";
 import {
+  collection,
   doc,
   getDoc,
+  getDocs,
   setDoc,
   serverTimestamp
 } from "https://www.gstatic.com/firebasejs/13.2.0/firebase-firestore.js";
 import { ORGANIZER, STARTER_CLUBS, STARTER_EVENTS } from "./seed-data.js";
+
+/* ------------------------------------------------------------------ */
+/* Auto-seed on first admin visit                                      */
+/*                                                                     */
+/* Called from the Dashboard, Clubs and Events pages. When an admin    */
+/* opens a page and the collection is EMPTY, the starter content is    */
+/* written once (per browser, via a localStorage guard). Idempotent:   */
+/* existing documents are never touched, and students never trigger    */
+/* it — the security rules only allow admins to create these anyway.   */
+/* ------------------------------------------------------------------ */
+
+const AUTOSEED_CLUBS_KEY = "mitsconnect_autoseed_clubs";
+const AUTOSEED_EVENTS_KEY = "mitsconnect_autoseed_events";
+
+/**
+ * Seed clubs if the directory is empty. Pass knownEmpty=true when the
+ * caller already holds an empty snapshot (saves a read). Returns the
+ * {created, skipped, failed} result when something was created, else null.
+ */
+export async function autoSeedClubsIfEmpty(isAdmin, knownEmpty = false) {
+  if (!isAdmin) return null;
+  try {
+    if (localStorage.getItem(AUTOSEED_CLUBS_KEY)) return null;
+    if (!knownEmpty) {
+      const snap = await getDocs(collection(db, "clubs"));
+      if (!snap.empty) return null;
+    }
+    localStorage.setItem(AUTOSEED_CLUBS_KEY, "1");
+  } catch {
+    return null; // storage/read unavailable — the manual button still works
+  }
+  try {
+    const result = await seedStarterClubs();
+    return result.created > 0 ? result : null;
+  } catch (error) {
+    console.warn("Auto-seed clubs failed:", error);
+    return null;
+  }
+}
+
+/** Same for events; the seeder needs the admin user for createdBy. */
+export async function autoSeedEventsIfEmpty(user, isAdmin, knownEmpty = false) {
+  if (!isAdmin || !user?.uid) return null;
+  try {
+    if (localStorage.getItem(AUTOSEED_EVENTS_KEY)) return null;
+    if (!knownEmpty) {
+      const snap = await getDocs(collection(db, "events"));
+      if (!snap.empty) return null;
+    }
+    localStorage.setItem(AUTOSEED_EVENTS_KEY, "1");
+  } catch {
+    return null;
+  }
+  try {
+    const result = await seedStarterEvents(user);
+    return result.created > 0 ? result : null;
+  } catch (error) {
+    console.warn("Auto-seed events failed:", error);
+    return null;
+  }
+}
 
 /** Same 12-hex-char venue code the Post-event form mints (events.js). */
 function newCheckinCode() {
