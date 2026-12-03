@@ -81,8 +81,10 @@ invite link, and each carrying a generated domain background from
 `assets/events/bg-*.jpg`. The module is *data only* — no page renders it
 directly. It is written **into Firestore** by either path:
 
-1. **In the portal (no setup):** sign in as an admin, then
-   **Clubs → Load starter clubs** and **Events → Load starter events**.
+1. **In the portal (no setup):** sign in as an admin (Mentor tab) and open
+   **Clubs** and **Events** — an empty directory is seeded automatically on
+   the first admin visit (once per browser). The **Load starter clubs** /
+   **Load starter events** buttons re-run it manually at any time.
    The writes go through the ordinary client SDK and `firestore.rules`
    (`seed-firestore.js`), owned by the signed-in admin.
 2. **From a terminal / CI:** `npm run seed` (or `npm run seed:dry` to preview)
