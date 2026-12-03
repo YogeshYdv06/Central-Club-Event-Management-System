@@ -67,7 +67,7 @@ import {
   FILTER_CATEGORIES
 } from "./events-ui.js?v=20261203b";
 import { isValidLocalCover } from "./seed-data.js";
-import { seedStarterEvents, seedSummary, autoSeedEventsIfEmpty, seedOutcome } from "./seed-firestore.js?v=20261203d";
+import { seedStarterEvents, seedSummary, autoSeedEventsOnce, seedOutcome } from "./seed-firestore.js?v=20261203e";
 
 const $ = (id) => document.getElementById(id);
 const toastEl = $("toast");
@@ -262,13 +262,13 @@ function startListeners() {
       query(collection(db, "events"), orderBy("date")),
       (snap) => {
         events = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        // Empty backend + organizer account (either login tab) → seed once
-        // (shared guard with the Dashboard/Clubs pages); this live listener
-        // picks the new rows up. Failures are reported, never swallowed.
-        if (canSeed && events.length === 0) {
-          autoSeedEventsIfEmpty(me, true, true).then((result) => {
+        // Organizer account (either login tab): top up any missing starter
+        // events once per browser; this live listener picks the new rows up.
+        // Existing events stay untouched. Failures are reported, not swallowed.
+        if (canSeed) {
+          autoSeedEventsOnce(me, true).then((result) => {
             if (result?.created) {
-              toast(`Directory was empty — ${result.created} starter events added automatically. Edit or delete them like any event.`, 5200);
+              toast(`${result.created} starter events added to your campus. Edit or delete them like any event.`, 5200);
             } else if (result?.failed) {
               toast(seedOutcome("events", result), 6000);
             }

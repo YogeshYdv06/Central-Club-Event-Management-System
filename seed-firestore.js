@@ -8,10 +8,8 @@
 // documents are ordinary backend rows — edit/delete them from the portal.
 import { db } from "./firebase-init.js";
 import {
-  collection,
   doc,
   getDoc,
-  getDocs,
   setDoc,
   serverTimestamp
 } from "https://www.gstatic.com/firebasejs/13.2.0/firebase-firestore.js";
@@ -27,29 +25,29 @@ import { ORGANIZER, STARTER_CLUBS, STARTER_EVENTS } from "./seed-data.js";
 /* it — the security rules only allow admins to create these anyway.   */
 /* ------------------------------------------------------------------ */
 
-// v2 keys: earlier builds set the guard BEFORE writing, so a failed first
-// attempt could silence every later retry. The guard is now written only
-// after a successful seed, and the new key ignores any stuck old flag.
-const AUTOSEED_CLUBS_KEY = "mitsconnect_autoseed_clubs_v2";
-const AUTOSEED_EVENTS_KEY = "mitsconnect_autoseed_events_v2";
+// v3 keys: the load is now an idempotent TOP-UP — it adds any missing starter
+// documents alongside clubs/events the campus already created (an "only when
+// empty" check wrongly skipped campuses that already had their own club).
+// The guard is written only after a successful run, once per browser.
+const AUTOSEED_CLUBS_KEY = "mitsconnect_autoseed_clubs_v3";
+const AUTOSEED_EVENTS_KEY = "mitsconnect_autoseed_events_v3";
+
+// Representative starter ids so the dashboard can detect whether the starter
+// set is present from the data it already loaded (no extra reads).
+export const STARTER_CLUB_ID = STARTER_CLUBS[0].id;
+export const STARTER_EVENT_ID = STARTER_EVENTS[0].id;
 
 /**
- * Seed clubs if the directory is empty. Pass knownEmpty=true when the
- * caller already holds an empty snapshot (saves a read).
- * Returns the {created, skipped, failed, firstError} result when a seed was
- * attempted (so callers can report failures), or null when nothing was done.
- * The once-per-browser guard is only set after a successful seed.
+ * Add any missing starter clubs (once per browser). Existing clubs — including
+ * ones the campus created itself — are never modified or removed. Returns the
+ * {created, skipped, failed, firstError} result when a run happened, else null.
  */
-export async function autoSeedClubsIfEmpty(canSeed, knownEmpty = false) {
+export async function autoSeedClubsOnce(canSeed) {
   if (!canSeed) return null;
   try {
     if (localStorage.getItem(AUTOSEED_CLUBS_KEY)) return null;
-    if (!knownEmpty) {
-      const snap = await getDocs(collection(db, "clubs"));
-      if (!snap.empty) return null;
-    }
   } catch {
-    return null; // storage/read unavailable — the manual button still works
+    return null; // storage unavailable — the manual button still works
   }
   const result = await seedStarterClubs();
   if (result.created > 0 || (result.skipped > 0 && result.failed === 0)) {
@@ -59,14 +57,10 @@ export async function autoSeedClubsIfEmpty(canSeed, knownEmpty = false) {
 }
 
 /** Same for events; the seeder needs the admin user for createdBy. */
-export async function autoSeedEventsIfEmpty(user, canSeed, knownEmpty = false) {
+export async function autoSeedEventsOnce(user, canSeed) {
   if (!canSeed || !user?.uid) return null;
   try {
     if (localStorage.getItem(AUTOSEED_EVENTS_KEY)) return null;
-    if (!knownEmpty) {
-      const snap = await getDocs(collection(db, "events"));
-      if (!snap.empty) return null;
-    }
   } catch {
     return null;
   }

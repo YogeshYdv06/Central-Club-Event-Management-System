@@ -37,7 +37,7 @@ import {
 } from "./utils.js";
 import { clubCardHTML, myClubItemHTML } from "./clubs-ui.js?v=20261203b";
 import { isValidLocalCover } from "./seed-data.js";
-import { seedStarterClubs, seedSummary, autoSeedClubsIfEmpty, seedOutcome } from "./seed-firestore.js?v=20261203d";
+import { seedStarterClubs, seedSummary, autoSeedClubsOnce, seedOutcome } from "./seed-firestore.js?v=20261203e";
 import {
   isDemoMode,
   clearDemoMode,
@@ -186,12 +186,12 @@ async function loadClubsAndStats() {
     allClubs = clubsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
     joinedClubIds = new Set(joinedSnap ? joinedSnap.docs.map((d) => d.id) : []);
 
-    // Empty backend + organizer account (either login tab) → seed once
-    // (shared guard with the Dashboard/Events pages), then show fresh rows.
-    if (canSeed && allClubs.length === 0) {
-      const result = await autoSeedClubsIfEmpty(true, true);
+    // Organizer account (either login tab): top up any missing starter clubs
+    // once per browser. Clubs the campus already created stay untouched.
+    if (canSeed) {
+      const result = await autoSeedClubsOnce(true);
       if (result?.created) {
-        toast(`Directory was empty — ${result.created} starter clubs added automatically. Edit or delete them like any club.`, 5200);
+        toast(`${result.created} starter clubs added to your campus. Edit or delete them like any club.`, 5200);
         const fresh = await getDocs(collection(db, "clubs"));
         allClubs = fresh.docs.map((d) => ({ id: d.id, ...d.data() }));
       } else if (result?.failed) {

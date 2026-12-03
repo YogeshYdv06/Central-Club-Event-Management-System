@@ -21,12 +21,14 @@ import {
 import { auth, db, checkIsAdmin } from "./firebase-init.js";
 import { ensureStudentProfile } from "./student-profile.js";
 import {
-  autoSeedClubsIfEmpty,
-  autoSeedEventsIfEmpty,
+  autoSeedClubsOnce,
+  autoSeedEventsOnce,
   seedStarterClubs,
   seedStarterEvents,
-  seedOutcome
-} from "./seed-firestore.js?v=20261203d";
+  seedOutcome,
+  STARTER_CLUB_ID,
+  STARTER_EVENT_ID
+} from "./seed-firestore.js?v=20261203e";
 import {
   toggleEventRsvp,
   rsvpErrorMessage,
@@ -326,14 +328,14 @@ function startLiveData() {
   // the new rows up. Failures are reported, never swallowed.
   if (canSeed) {
     Promise.all([
-      autoSeedClubsIfEmpty(true),
-      autoSeedEventsIfEmpty(me, true)
+      autoSeedClubsOnce(true),
+      autoSeedEventsOnce(me, true)
     ]).then(([clubsResult, eventsResult]) => {
       const added = [];
       if (clubsResult?.created) added.push(`${clubsResult.created} clubs`);
       if (eventsResult?.created) added.push(`${eventsResult.created} events`);
       if (added.length) {
-        notify(`Your campus was empty — ${added.join(" and ")} added automatically. Manage them from the Clubs and Events pages.`, "success");
+        notify(`${added.join(" and ")} added to your campus automatically. Manage them from the Clubs and Events pages.`, "success");
       } else {
         if (clubsResult?.failed) notify(seedOutcome("clubs", clubsResult), "error");
         if (eventsResult?.failed) notify(seedOutcome("events", eventsResult), "error");
@@ -471,19 +473,24 @@ function renderCampusSeedBanner() {
   const banner = document.getElementById("campusSeedBanner");
   if (!banner) return;
   const empty = events.length === 0 && clubs.length === 0;
-  if (!empty) {
+  const startersMissing =
+    !clubs.some((c) => c.id === STARTER_CLUB_ID) ||
+    !events.some((e) => e.id === STARTER_EVENT_ID);
+
+  if (canSeed && startersMissing) {
+    banner.hidden = false;
+    banner.innerHTML = `<div class="card" style="border:1px solid rgba(99,102,241,.45);">
+         <div class="card-head"><h2><i data-lucide="sparkles"></i>Starter clubs &amp; events aren't loaded yet</h2></div>
+         <p style="color:#aab2de;margin:6px 0 14px;">Add the six-domain starter set (with backgrounds and organizer contacts) with one click. Your existing clubs and events stay exactly as they are.</p>
+         <button class="btn btn-primary" type="button" data-seed-campus>Load starter clubs &amp; events</button>
+       </div>`;
+  } else if (!canSeed && empty) {
+    banner.hidden = false;
+    banner.innerHTML = `<div class="card"><p class="empty-state-msg">Campus content hasn't been published yet. An organizer needs to sign in once to load the starter clubs and events.</p></div>`;
+  } else {
     banner.hidden = true;
     banner.innerHTML = "";
-    return;
   }
-  banner.hidden = false;
-  banner.innerHTML = canSeed
-    ? `<div class="card" style="border:1px solid rgba(99,102,241,.45);">
-         <div class="card-head"><h2><i data-lucide="sparkles"></i>Your campus directory is empty</h2></div>
-         <p style="color:#aab2de;margin:6px 0 14px;">Publish the starter clubs and events (all six domains, with backgrounds and organizer contacts) to the database with one click. You can edit or delete everything afterwards.</p>
-         <button class="btn btn-primary" type="button" data-seed-campus>Load starter clubs &amp; events</button>
-       </div>`
-    : `<div class="card"><p class="empty-state-msg">Campus content hasn't been published yet. An organizer needs to sign in once (Mentor tab) to load the starter clubs and events.</p></div>`;
   refreshIcons();
 }
 
