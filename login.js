@@ -95,7 +95,14 @@ async function finalizeAuthenticatedUser(user, chosenRole) {
     const authorized = await checkIsAdmin(user);
     if (!authorized) {
       await signOut(auth);
-      if (toast) toast.textContent = "Access Denied: This email is not authorized for Mentor login.";
+      if (toast) {
+        // Name the email Google actually returned — a mismatch here usually
+        // means the account chooser picked a different account, not that the
+        // intended mentor is missing from the admin list.
+        toast.textContent =
+          `Access Denied: ${email || "this account"} is not authorized for Mentor login. ` +
+          "Ask an admin to add you to the organizers list, then try again.";
+      }
       return;
     }
   } else if (!email.endsWith("@" + ALLOWED_DOMAIN) && !DEFAULT_ADMIN_EMAILS.includes(email)) {

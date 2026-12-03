@@ -5,6 +5,9 @@ import { getFirestore, doc, getDoc } from "https://www.gstatic.com/firebasejs/13
 import { firebaseConfig } from "./firebase-config.js";
 
 export const ALLOWED_DOMAIN = "mitsgwl.ac.in";
+// Default admins, mirrored in firestore.rules isAdmin(). Additional mentors can
+// be granted WITHOUT a deploy: create an organizers/{email} document in
+// Firestore (README Setup step 4) — checkIsAdmin() and the rules both honour it.
 export const DEFAULT_ADMIN_EMAIL = "26ir1yo77@mitsgwl.ac.in";
 export const DEFAULT_ADMIN_EMAILS = [DEFAULT_ADMIN_EMAIL, "arun.vsrana@mitsgwalior.in", "26ir1go13@mitsgwl.ac.in"];
 
