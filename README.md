@@ -154,6 +154,12 @@ documented in the next section). Rule tests live in `tests/firestore.rules.test.
    (the default addresses in `firebase-init.js` and `firestore.rules` are always admins).
    `arun.vsrana@mitsgwalior.in` can choose Student or Mentor at sign-in;
    deploy the site and Firestore rules for this access to take effect.
+   > **Troubleshooting "Access Denied … not authorized for Mentor login":** the
+   > toast names the exact email Google signed in with — if it isn't the one you
+   > added, the account chooser picked a different account. If the email *is*
+   > listed as an admin but still denied, the browser is running stale cached JS
+   > (the PWA caches modules) or the host predates the change: redeploy, then
+   > hard-refresh / clear the site data and sign in again.
 5. Run the Firestore rules tests with `npm run test:rules`. The suite in
    `tests/firestore.rules.test.js` drives the same transaction the browser uses
    and asserts that capacity, the counter and the RSVP document cannot be

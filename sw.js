@@ -10,7 +10,7 @@
  *
  * Bump VERSION whenever you change this file so clients drop old caches.
  */
-const VERSION = "mitsconnect-v9";
+const VERSION = "mitsconnect-v10";
 const STATIC_CACHE = `${VERSION}-static`;
 const PAGE_CACHE = `${VERSION}-pages`;
 
@@ -119,7 +119,30 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Static assets (css/js/img/manifest): stale-while-revalidate.
+  // Code (js/css/json): network first, cache fallback. Security- and role-
+  // critical modules (firebase-init.js carries the DEFAULT_ADMIN_EMAILS list)
+  // must never be masked by a stale cache — a cached copy without an admin's
+  // email wrongly shows "Access Denied" on the Mentor tab. Offline still works
+  // via the cached copy.
+  if (/\.(?:js|mjs|css|json)$/.test(url.pathname)) {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response.ok) putQuiet(STATIC_CACHE, request, response.clone());
+          return response;
+        })
+        .catch(() =>
+          caches.match(request).then(
+            (cached) =>
+              cached ||
+              new Response("", { status: 503, statusText: "Offline" })
+          )
+        )
+    );
+    return;
+  }
+
+  // Remaining static assets (img/manifest/fonts): stale-while-revalidate.
   event.respondWith(
     caches.match(request).then((cached) => {
       const network = fetch(request)
