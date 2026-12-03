@@ -11,6 +11,14 @@
     linear-gradient(160deg,color-mix(in srgb,var(--a) 14%,#0a0f3a),#080d33);
   transition:transform .2s,box-shadow .2s}
 .card:hover{transform:translateY(-3px);box-shadow:0 14px 34px color-mix(in srgb,var(--a) 30%,transparent)}
+/* Optional club background (club.localCover / coverUrl from Firestore):
+   the domain illustration sits under a themed translucent gradient so the
+   card keeps its colour identity and the text stays readable. */
+.card.has-cover{background:
+  radial-gradient(260px 160px at 100% 0,color-mix(in srgb,var(--a) 32%,transparent),transparent 70%),
+  linear-gradient(165deg,color-mix(in srgb,var(--a) 26%,rgba(10,15,58,.78)),rgba(8,13,51,.9) 62%,rgba(8,13,51,.96)),
+  var(--club-cover) center/cover no-repeat #080d33}
+.card.has-cover p{color:#e2e5ff;text-shadow:0 1px 8px rgba(5,8,36,.8)}
 .blue{--a:#3b6cff;--b:#1d9bff}.purple{--a:#8b3dff;--b:#c24bff}.green{--a:#17b890;--b:#2fd6a6}
 .orange{--a:#ff8a3d;--b:#ffb74d}.pink{--a:#e63aa6;--b:#ff5fc0}.teal{--a:#12b5c9;--b:#20d3d3}
 .card-top{display:flex;align-items:center;justify-content:space-between;gap:12px}

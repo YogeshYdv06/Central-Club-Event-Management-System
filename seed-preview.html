@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Starter content preview · MITSConnect</title>
+<link rel="icon" type="image/png" href="assets/mits-logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="shell.css">
+<link rel="stylesheet" href="clubs.css">
+<link rel="stylesheet" href="student-events.css">
+<style>
+  .preview-wrap{max-width:1180px;margin:0 auto;padding:28px 22px 60px}
+  .preview-head{display:flex;align-items:center;gap:14px;margin-bottom:18px;flex-wrap:wrap}
+  .preview-head img{width:42px;height:42px;border-radius:10px}
+  .preview-head h1{font-size:24px;font-weight:600}
+  .preview-head h1 span{background:linear-gradient(90deg,#6a6cff,#c04dff);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .notice{background:linear-gradient(160deg,rgba(91,76,255,.16),rgba(11,17,68,.9));
+    border:1px solid var(--line);border-radius:var(--radius);padding:18px 20px;margin-bottom:26px;
+    color:var(--muted);line-height:1.65;font-size:13.5px}
+  .notice b{color:var(--text)}
+  .notice code{background:rgba(130,146,255,.14);padding:1px 7px;border-radius:6px;font-size:12.5px;color:#dfe4ff}
+  .notice a{color:#a5b4fc;text-decoration:underline}
+  .organizer-strip{display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center;margin-top:12px;
+    padding-top:12px;border-top:1px solid var(--line);font-size:13px;color:var(--text)}
+  .organizer-strip a{color:#4ade80;text-decoration:none}
+  .organizer-strip a.mail{color:#a5b4fc}
+  h2.sec{font-size:18px;font-weight:600;margin:30px 0 16px;display:flex;align-items:center;gap:10px}
+  h2.sec small{color:var(--muted);font-weight:400;font-size:12.5px}
+  /* This page is a visual preview only — keep the card actions inert. */
+  .preview-wrap .ev-btn,.preview-wrap .card .btn,.preview-wrap .manage,.preview-wrap .ev-more{pointer-events:none;opacity:.85}
+</style>
+</head>
+<body>
+<div class="preview-wrap">
+  <div class="preview-head">
+    <img src="assets/mits-logo.png" alt="MITS logo">
+    <h1>Starter <span>clubs &amp; events</span> — backend seed preview</h1>
+  </div>
+
+  <div class="notice">
+    <b>This is exactly what gets written into Firestore</b> by
+    <b>Clubs → Load starter clubs</b> and <b>Events → Load starter events</b> (admin sign-in),
+    or by <code>npm run seed</code> on the server. The cards below are rendered by the same
+    shared renderers the live pages use, from <code>seed-data.js</code> — but this page never
+    reads or writes the database. Once seeded, every card is a live Firestore document you can
+    edit or delete from the admin UI. Buttons here are inert;
+    <a href="clubs.html">Clubs</a> · <a href="events.html">Events</a> are the real pages.
+    <div class="organizer-strip" id="organizerStrip"></div>
+  </div>
+
+  <h2 class="sec">Clubs <small>one per domain — Technical, Cultural, Sports, Literary, Social, General</small></h2>
+  <section class="grid" id="clubGrid" aria-label="Starter clubs"></section>
+
+  <h2 class="sec">Events <small>a flagship event for every club</small></h2>
+  <section class="ev-grid" id="evGrid" aria-label="Starter events"></section>
+</div>
+
+<script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+<script type="module">
+  import { ORGANIZER, STARTER_CLUBS, STARTER_EVENTS } from "./seed-data.js";
+  import { clubCardHTML } from "./clubs-ui.js";
+  import { eventCardHTML } from "./events-ui.js";
+  import { esc, safeHttpUrl } from "./utils.js";
+
+  document.getElementById("organizerStrip").innerHTML = `
+    <span>👤 <b>${esc(ORGANIZER.name)}</b> — organizer &amp; club leader</span>
+    <a class="mail" href="mailto:${esc(ORGANIZER.email)}">✉️ ${esc(ORGANIZER.email)}</a>
+    <a href="${esc(safeHttpUrl(ORGANIZER.whatsappUrl))}" target="_blank" rel="noopener">💬 WhatsApp group</a>`;
+
+  document.getElementById("clubGrid").innerHTML = STARTER_CLUBS.map((club) =>
+    clubCardHTML({
+      ...club,
+      leader: { name: ORGANIZER.name, email: ORGANIZER.email },
+      whatsappUrl: ORGANIZER.whatsappUrl,
+      membersCount: 0
+    }, {})
+  ).join("");
+
+  document.getElementById("evGrid").innerHTML = STARTER_EVENTS.map((ev) =>
+    eventCardHTML({ ...ev, rsvpCount: 0 }, { going: 0, capacity: ev.capacity })
+  ).join("");
+
+  if (window.lucide) window.lucide.createIcons();
+</script>
+</body>
+</html>

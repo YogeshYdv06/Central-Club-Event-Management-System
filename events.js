@@ -66,6 +66,8 @@ import {
   catMeta,
   FILTER_CATEGORIES
 } from "./events-ui.js";
+import { isValidLocalCover } from "./seed-data.js";
+import { seedStarterEvents, seedSummary } from "./seed-firestore.js";
 
 const $ = (id) => document.getElementById(id);
 const toastEl = $("toast");
@@ -1386,6 +1388,29 @@ const saveBtn = $("saveBtn");
 
 $("addBtn")?.addEventListener("click", () => openEventModal(null));
 
+// One-click starter content: writes the domain events from seed-data.js into
+// Firestore (idempotent — existing events are skipped, never overwritten).
+// The admin directory's live onSnapshot picks the new rows up automatically;
+// students see them the moment the documents exist.
+const seedEventsBtn = $("seedEventsBtn");
+seedEventsBtn?.addEventListener("click", async () => {
+  if (!isAdmin || !me) return;
+  const ok = confirm(
+    "Add the starter events (Technical, Cultural, Sports, Literary, Social, General) to Firestore?\n\nExisting events are never changed or duplicated."
+  );
+  if (!ok) return;
+  seedEventsBtn.disabled = true;
+  try {
+    const result = await seedStarterEvents(me);
+    toast(seedSummary("events", result), 4200);
+  } catch (error) {
+    console.error("Seed events failed:", error);
+    toast("Could not add starter events. Check admin permissions.");
+  } finally {
+    seedEventsBtn.disabled = false;
+  }
+});
+
 function openEventModal(id) {
   editingId = id || null;
   if (!form) return;
@@ -1405,7 +1430,7 @@ function openEventModal(id) {
     f.location.value = ev.location || "";
     f.capacity.value = ev.capacity ?? 0;
     if (f.tagline) f.tagline.value = ev.tagline || "";
-    if (f.image) f.image.value = ev.image || "";
+    if (f.image) f.image.value = ev.image || ev.localCover || "";
     f.desc.value = ev.description || "";
     if (f.public) f.public.checked = ev.public !== false;
   } else {
@@ -1439,8 +1464,9 @@ form?.addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = form.elements;
   const rawImg = f.image ? f.image.value.trim() : "";
-  if (rawImg && !safeHttpUrl(rawImg)) {
-    toast("Cover image URL must start with http:// or https://");
+  const imgHttp = safeHttpUrl(rawImg);
+  if (rawImg && !imgHttp && !isValidLocalCover(rawImg)) {
+    toast("Cover must be an http(s) URL or a path like assets/events/bg-technical.jpg");
     return;
   }
 
@@ -1457,8 +1483,18 @@ form?.addEventListener("submit", async (e) => {
   };
   if (rawTagline) data.tagline = rawTagline;
   else if (editingId) data.tagline = "";
-  if (rawImg) data.image = safeHttpUrl(rawImg);
-  else if (editingId) data.image = "";
+  // Cover: explicit URL wins; a bundled path is stored as localCover; on
+  // edit, a blank field clears both so the category banner returns.
+  if (imgHttp) {
+    data.image = imgHttp;
+    if (editingId) data.localCover = "";
+  } else if (isValidLocalCover(rawImg)) {
+    data.localCover = rawImg;
+    if (editingId) data.image = "";
+  } else if (editingId) {
+    data.image = "";
+    data.localCover = "";
+  }
   // Visibility flag: unchecked → admin-only (private draft).
   data.public = f.public ? f.public.checked : true;
 

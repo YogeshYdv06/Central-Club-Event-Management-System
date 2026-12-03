@@ -4,7 +4,10 @@
   "scripts": {
     "test:rules": "firebase emulators:exec --only firestore --project demo-ccems \"node --test tests/firestore.rules.test.js\"",
     "reminders": "node scripts/send-reminders.mjs",
-    "reminders:dry": "node scripts/send-reminders.mjs --dry-run"
+    "reminders:dry": "node scripts/send-reminders.mjs --dry-run",
+    "seed": "node scripts/seed-campus-data.mjs",
+    "seed:dry": "node scripts/seed-campus-data.mjs --dry-run",
+    "test:seed": "node --test tests/seed-data.test.mjs"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^4.0.1",

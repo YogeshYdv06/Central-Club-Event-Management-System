@@ -290,6 +290,7 @@
       </div>
       <div class="admin-actions">
         <a class="btn" href="admin-students.html" style="display:inline-flex;align-items:center;">Student directory</a>
+        <button class="btn" id="seedEventsBtn" type="button" title="Write the starter domain events into Firestore (skips ones that already exist)">Load starter events</button>
         <button class="btn" id="addBtn" type="button">+ Post event</button>
       </div>
     </div>
@@ -340,7 +341,7 @@
       </div>
       <label>Location<input name="location" required maxlength="80" placeholder="e.g. Seminar Hall, MITS"></label>
       <label>Card tagline (optional)<input name="tagline" maxlength="60" placeholder="e.g. Code • Build • Innovate (auto-picked if blank)"></label>
-      <label>Cover image URL (optional)<input name="image" type="url" placeholder="https://... (leave blank for automatic category banner)"></label>
+      <label>Cover background (optional)<input name="image" type="text" maxlength="200" placeholder="https://… or assets/events/bg-technical.jpg (blank = category banner)"></label>
       <label>Description<textarea name="desc" rows="3" maxlength="400" placeholder="What is this event about?"></textarea></label>
       <label class="public-chk">
         <input type="checkbox" name="public" checked>
@@ -388,6 +389,6 @@
 
 <div class="toast" id="toast" role="status"></div>
 <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
-<script type="module" src="./events.js?v=20261202b"></script>
+<script type="module" src="./events.js?v=20261203a"></script>
 </body>
 </html>
