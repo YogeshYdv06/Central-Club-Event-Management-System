@@ -11,6 +11,7 @@ import {
   mountDemoBanner,
   exitDemo
 } from "./demo.js?v=20261127b";
+import { getStoredSession } from "./utils.js";
 
 const $ = (id) => document.getElementById(id);
 const loading = $("authLoading");
@@ -137,6 +138,23 @@ function bootDemoSettings() {
     if (window.lucide) window.lucide.createIcons();
     mountDemoBanner();
   }
+}
+
+// Returning signed-in user: reveal Settings instantly from the cached session
+// (no "Checking authentication…" flash). onAuthStateChanged confirms + loads.
+const cachedSession = getStoredSession();
+if (cachedSession && !isDemoMode()) {
+  const cachedAdmin = String(cachedSession.role || "").toLowerCase() === "mentor";
+  const cachedName = cachedSession.name || cachedSession.email || "Student";
+  const setText = (id, value) => { const el = $(id); if (el) el.textContent = value; };
+  setText("portalRole", cachedAdmin ? "Organizer Portal" : "Student Portal");
+  setText("accountEmail", cachedSession.email || "Google account");
+  setText("userName", cachedName);
+  setText("userEmail", cachedSession.email || "");
+  setText("avatar", cachedName.trim().charAt(0).toUpperCase());
+  if (loading) loading.hidden = true;
+  if (app) app.hidden = false;
+  if (window.lucide) window.lucide.createIcons();
 }
 
 onAuthStateChanged(auth, async (user) => {

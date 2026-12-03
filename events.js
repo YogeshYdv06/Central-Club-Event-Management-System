@@ -55,7 +55,8 @@ import {
   refreshIcons,
   showToast,
   sanitizeCsvCell,
-  isSignedInAsStudent
+  isSignedInAsStudent,
+  getStoredSession
 } from "./utils.js";
 import {
   eventCardHTML,
@@ -136,6 +137,24 @@ async function bootDemoEvents() {
   mountDemoBanner();
 }
 
+// Returning signed-in user: reveal the right Events view instantly from the
+// cached session (loads its CSS) so navigating here never flashes "Checking
+// authentication…". onAuthStateChanged confirms the role and starts listeners.
+const cachedSession = getStoredSession();
+if (cachedSession && !isDemoMode()) {
+  isAdmin = String(cachedSession.role || "").toLowerCase() === "mentor";
+  const cachedName = cachedSession.name || cachedSession.email || "Student";
+  if (isAdmin) {
+    paintAdminHeader(cachedName);
+    enterAdminView();
+  } else {
+    paintStudentHeader(cachedName, cachedSession.email || "", cachedSession.photo);
+    enterStudentView();
+  }
+  if ($("authLoading")) $("authLoading").hidden = true;
+  refreshIcons();
+}
+
 onAuthStateChanged(auth, async (user) => {
   cleanupListeners();
 
@@ -200,6 +219,7 @@ async function enterStudentView() {
   document.body.style.background = "";
   document.body.style.color = "";
   document.body.style.fontFamily = "";
+  if ($("adminApp")) $("adminApp").hidden = true;
   $("studentApp").hidden = false;
 }
 
@@ -209,6 +229,7 @@ async function enterAdminView() {
   document.body.style.background = "";
   document.body.style.color = "";
   document.body.style.fontFamily = "";
+  if ($("studentApp")) $("studentApp").hidden = true;
   $("adminApp").hidden = false;
   initThemeToggle("theme");
 }

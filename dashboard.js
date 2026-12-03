@@ -57,7 +57,8 @@ import {
   refreshIcons,
   getClubMemberCount,
   isUserInLegacyMembers,
-  isSignedInAsStudent
+  isSignedInAsStudent,
+  getStoredSession
 } from "./utils.js";
 
 const loading = document.getElementById("authLoading");
@@ -209,6 +210,31 @@ function bootDemoDashboard() {
   renderAll();
   refreshIcons();
   mountDemoBanner();
+}
+
+// Returning signed-in user: reveal the dashboard instantly from the cached
+// session so navigating here never flashes "Checking authentication…". The
+// live onAuthStateChanged below confirms the session and loads live data; if
+// there is no real user it redirects to sign-in.
+const cachedSession = getStoredSession();
+if (cachedSession && !isDemoMode()) {
+  const cachedAdmin = String(cachedSession.role || "").toLowerCase() === "mentor";
+  const cachedName = cachedSession.name || cachedSession.email || "Student";
+  const setText = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = value; };
+  setText("profileName", cachedName);
+  setText("profileEmail", cachedSession.email || "");
+  setText("greetingName", cachedName.split(" ")[0]);
+  setText("portalRoleLabel", `${cachedAdmin ? "Admin" : "Student"} Portal`);
+  setText("userBadgePill", `MITS Gwalior • ${cachedAdmin ? "Admin" : "Student"}`);
+  const photoEl = document.getElementById("profilePhoto");
+  if (photoEl) {
+    photoEl.src = cachedSession.photo ||
+      `https://ui-avatars.com/api/?name=${encodeURIComponent(cachedName)}&background=6366f1&color=fff`;
+    photoEl.alt = `${cachedName} profile photo`;
+  }
+  if (loading) loading.hidden = true;
+  if (dashboard) dashboard.hidden = false;
+  refreshIcons();
 }
 
 onAuthStateChanged(auth, async (user) => {
