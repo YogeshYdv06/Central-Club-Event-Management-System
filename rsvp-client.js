@@ -65,7 +65,7 @@ export function rsvpErrorMessage(error) {
   if (code === RSVP_ERRORS.CHECKIN_INVALID) return "Invalid check-in link. Ask the organizer for a fresh QR code.";
   if (code === RSVP_ERRORS.CHECKIN_ALREADY) return "You’re already checked in.";
   if (code === RSVP_ERRORS.CHECKIN_NO_RSVP) return "RSVP to this event first, then check in at the venue.";
-  if (code === "permission-denied") return "Only college accounts (@mitsgwl.ac.in) can RSVP to campus events.";
+  if (code === "permission-denied") return "Only college (@mitsgwl.ac.in) or mentor (@mitsgwalior.in) accounts can RSVP to campus events.";
   if (code === "unavailable") return "You’re offline. Reconnect and try again.";
   return "Could not update your RSVP. Please try again.";
 }

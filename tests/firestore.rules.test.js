@@ -313,6 +313,16 @@ test('Arun has admin privileges and college student access without an organizer 
   await assertFails(setDoc(doc(oldAddress, 'clubs', 'unauthorized-club'), { name: 'Not an admin' }));
 });
 
+test('Any @mitsgwalior.in mentor account has admin and college student access', async () => {
+  const mentor = { uid: 'mentor-x', email: 'new.mentor@mitsgwalior.in' };
+  const db = asUser(mentor);
+  // Admin powers: create a club without an organizer document.
+  await assertSucceeds(setDoc(doc(db, 'clubs', 'mentor-x-club'), { name: 'Mentor club' }));
+  // Student powers: own profile + a club join request.
+  await assertSucceeds(setDoc(doc(db, 'users', mentor.uid), { uid: mentor.uid, name: 'Mentor X' }));
+  await assertSucceeds(setDoc(doc(db, 'clubs', 'club-1', 'joinRequests', mentor.uid), { userId: mentor.uid, status: 'pending' }));
+});
+
 /* ------------------------------------------------------------------ */
 /* admin & read access                                                 */
 /* ------------------------------------------------------------------ */

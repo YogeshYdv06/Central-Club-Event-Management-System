@@ -5,6 +5,9 @@ import { getFirestore, doc, getDoc } from "https://www.gstatic.com/firebasejs/13
 import { firebaseConfig } from "./firebase-config.js";
 
 export const ALLOWED_DOMAIN = "mitsgwl.ac.in";
+// Mentor/organizer domain: ANY @mitsgwalior.in account gets BOTH Student and
+// Mentor (admin) access — the sign-in tab they pick decides which portal opens.
+export const MENTOR_DOMAIN = "mitsgwalior.in";
 // Default admins, mirrored in firestore.rules isAdmin(). Additional mentors can
 // be granted WITHOUT a deploy: create an organizers/{email} document in
 // Firestore (README Setup step 4) — checkIsAdmin() and the rules both honour it.
@@ -20,6 +23,8 @@ export async function checkIsAdmin(user) {
   if (!user || !user.email) return false;
   const email = user.email.toLowerCase().trim();
   if (DEFAULT_ADMIN_EMAILS.includes(email)) return true;
+  // Any mentor-domain account is an admin (dual Student + Mentor access).
+  if (email.endsWith("@" + MENTOR_DOMAIN)) return true;
   try {
     const snap = await getDoc(doc(db, "organizers", email));
     return snap.exists();

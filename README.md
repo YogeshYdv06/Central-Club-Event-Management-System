@@ -152,7 +152,8 @@ documented in the next section). Rule tests live in `tests/firestore.rules.test.
    design, deployment order and migration notes.
 4. Add organizer emails to the `organizers` collection to grant admin access
    (the default addresses in `firebase-init.js` and `firestore.rules` are always admins).
-   `arun.vsrana@mitsgwalior.in` can choose Student or Mentor at sign-in;
+   **Any `@mitsgwalior.in` address gets dual access** — its holder can choose
+   Student or Mentor at sign-in and use either portal;
    deploy the site and Firestore rules for this access to take effect.
    > **Troubleshooting "Access Denied … not authorized for Mentor login":** the
    > toast names the exact email Google signed in with — if it isn't the one you

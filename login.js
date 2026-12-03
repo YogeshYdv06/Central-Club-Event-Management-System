@@ -7,7 +7,7 @@ import {
   signOut
 } from "https://www.gstatic.com/firebasejs/13.2.0/firebase-auth.js";
 
-import { auth, ALLOWED_DOMAIN, DEFAULT_ADMIN_EMAILS, checkIsAdmin } from "./firebase-init.js";
+import { auth, ALLOWED_DOMAIN, MENTOR_DOMAIN, DEFAULT_ADMIN_EMAILS, checkIsAdmin } from "./firebase-init.js";
 import { USER_KEY, initThemeToggle } from "./utils.js";
 
 const DASHBOARD_URL = "Dashboard.html";
@@ -61,8 +61,8 @@ onAuthStateChanged(auth, (user) => {
 
 // Student / Mentor tabs
 const notes = {
-  student: `Secure sign-in with Google. Use your college email address (@${ALLOWED_DOMAIN}).`,
-  mentor: "Secure sign-in with Google. Use an authorized mentor / organizer email address."
+  student: `Secure sign-in with Google. Use your college email address (@${ALLOWED_DOMAIN}) or mentor address (@${MENTOR_DOMAIN}).`,
+  mentor: `Secure sign-in with Google. Mentors: use your @${MENTOR_DOMAIN} address; organizers use an authorized whitelisted email address.`
 };
 
 tabs.forEach((tab) => {
@@ -105,10 +105,14 @@ async function finalizeAuthenticatedUser(user, chosenRole) {
       }
       return;
     }
-  } else if (!email.endsWith("@" + ALLOWED_DOMAIN) && !DEFAULT_ADMIN_EMAILS.includes(email)) {
+  } else if (
+    !email.endsWith("@" + ALLOWED_DOMAIN) &&
+    !email.endsWith("@" + MENTOR_DOMAIN) &&
+    !DEFAULT_ADMIN_EMAILS.includes(email)
+  ) {
     await signOut(auth);
     if (toast) {
-      toast.textContent = `Please sign in with your college email (@${ALLOWED_DOMAIN}).`;
+      toast.textContent = `Please sign in with your college email (@${ALLOWED_DOMAIN}) or mentor email (@${MENTOR_DOMAIN}).`;
     }
     return;
   }
