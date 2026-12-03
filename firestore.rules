@@ -19,16 +19,20 @@ service cloud.firestore {
       return request.auth.token.email != null ? request.auth.token.email.lower() : "";
     }
 
+    // College students (@mitsgwl.ac.in) and mentors (@mitsgwalior.in) — the
+    // mentor domain holds dual Student + Mentor access.
     function isCollegeUser() {
       return isSignedIn() && (userEmail().matches('.*@mitsgwl\\.ac\\.in$')
-        || userEmail() == 'arun.vsrana@mitsgwalior.in');
+        || userEmail().matches('.*@mitsgwalior\\.in$'));
     }
 
+    // Admins: the default addresses below, ANY @mitsgwalior.in mentor account,
+    // or an organizers/{email} whitelist document.
     function isAdmin() {
       return isSignedIn() && (
         userEmail() == '26ir1yo77@mitsgwl.ac.in' ||
-        userEmail() == 'arun.vsrana@mitsgwalior.in' ||
         userEmail() == '26ir1go13@mitsgwl.ac.in' ||
+        userEmail().matches('.*@mitsgwalior\\.in$') ||
         exists(/databases/$(database)/documents/organizers/$(userEmail()))
       );
     }

@@ -54,6 +54,7 @@ export const YEARS = [
 export const YEAR_LABEL = { 1: "1st year", 2: "2nd year", 3: "3rd year", 4: "4th year" };
 
 const EMAIL_RE = /^[a-z0-9._%+-]+@mitsgwl\.ac\.in$/i;
+const MENTOR_EMAIL_RE = /^[a-z0-9._%+-]+@mitsgwalior\.in$/i;
 const PHONE_RE = /^[6-9]\d{9}$/;
 
 /**
@@ -323,7 +324,7 @@ function showModal({ user, existing = {}, demo = false, previousError = null }) 
           <div class="sp-field">
             <label for="spEmail">College email <i>*</i></label>
             <input id="spEmail" type="email" maxlength="80" placeholder="yourname@${ALLOWED_DOMAIN}" value="${esc(suggestedEmail)}">
-            <small class="sp-hint">Use your <b>@${ALLOWED_DOMAIN}</b> address</small>
+            <small class="sp-hint">Use your <b>@${ALLOWED_DOMAIN}</b> address (mentors: <b>@mitsgwalior.in</b>)</small>
             <small class="sp-err" id="spErrEmail"></small>
           </div>
 
@@ -401,7 +402,7 @@ function showModal({ user, existing = {}, demo = false, previousError = null }) 
       if (!d.branch) { setError("Branch", "Select your branch."); ok = false; }
 
       if (!d.collegeEmail) { setError("Email", "College email is required."); ok = false; }
-      else if (!(EMAIL_RE.test(d.collegeEmail) || (d.collegeEmail === "arun.vsrana@mitsgwalior.in" && (user.email || "").toLowerCase() === d.collegeEmail))) { setError("Email", `Must be a valid @${ALLOWED_DOMAIN} address.`); ok = false; }
+      else if (!(EMAIL_RE.test(d.collegeEmail) || (MENTOR_EMAIL_RE.test(d.collegeEmail) && (user.email || "").toLowerCase() === d.collegeEmail))) { setError("Email", `Must be a valid @${ALLOWED_DOMAIN} or @mitsgwalior.in address.`); ok = false; }
 
       if (d.phone && !PHONE_RE.test(d.phone)) { setError("Phone", "Enter a valid 10-digit Indian mobile number."); ok = false; }
 
