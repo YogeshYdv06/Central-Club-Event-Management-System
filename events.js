@@ -67,7 +67,7 @@ import {
   FILTER_CATEGORIES
 } from "./events-ui.js?v=20261203b";
 import { isValidLocalCover } from "./seed-data.js";
-import { seedStarterEvents, seedSummary, autoSeedEventsIfEmpty } from "./seed-firestore.js?v=20261203c";
+import { seedStarterEvents, seedSummary, autoSeedEventsIfEmpty, seedOutcome } from "./seed-firestore.js?v=20261203d";
 
 const $ = (id) => document.getElementById(id);
 const toastEl = $("toast");
@@ -76,6 +76,7 @@ const toast = (msg, ms) => showToast(toastEl, msg, ms);
 /* ---------- state ---------- */
 let me = null;
 let isAdmin = false;
+let canSeed = false; // organizer capability, independent of the login tab
 let events = [];
 let rsvps = {}; // eventId -> [{ uid, name, email, rollNo, year, branch }]
 let profiles = { byUid: new Map(), byEmail: new Map() };
@@ -140,7 +141,9 @@ onAuthStateChanged(auth, async (user) => {
   // Respect the role chosen at sign-in: if the user signed in through the Student
   // section on index.html, always render the Student Portal Events view.
   const forcedStudent = isSignedInAsStudent(user);
-  isAdmin = forcedStudent ? false : await checkIsAdmin(user);
+  const capable = await checkIsAdmin(user);
+  isAdmin = forcedStudent ? false : capable;
+  canSeed = capable;
 
   const profile = await ensureStudentProfile(user, { isAdmin });
   if (profile && profile.name) name = profile.name;
@@ -259,12 +262,15 @@ function startListeners() {
       query(collection(db, "events"), orderBy("date")),
       (snap) => {
         events = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        // Empty backend + admin visitor → seed once (shared guard with the
-        // Dashboard/Clubs pages); this live listener picks the new rows up.
-        if (isAdmin && events.length === 0) {
+        // Empty backend + organizer account (either login tab) → seed once
+        // (shared guard with the Dashboard/Clubs pages); this live listener
+        // picks the new rows up. Failures are reported, never swallowed.
+        if (canSeed && events.length === 0) {
           autoSeedEventsIfEmpty(me, true, true).then((result) => {
-            if (result) {
+            if (result?.created) {
               toast(`Directory was empty — ${result.created} starter events added automatically. Edit or delete them like any event.`, 5200);
+            } else if (result?.failed) {
+              toast(seedOutcome("events", result), 6000);
             }
           });
         }

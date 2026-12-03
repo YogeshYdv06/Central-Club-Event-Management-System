@@ -20,7 +20,13 @@ import {
 
 import { auth, db, checkIsAdmin } from "./firebase-init.js";
 import { ensureStudentProfile } from "./student-profile.js";
-import { autoSeedClubsIfEmpty, autoSeedEventsIfEmpty } from "./seed-firestore.js?v=20261203c";
+import {
+  autoSeedClubsIfEmpty,
+  autoSeedEventsIfEmpty,
+  seedStarterClubs,
+  seedStarterEvents,
+  seedOutcome
+} from "./seed-firestore.js?v=20261203d";
 import {
   toggleEventRsvp,
   rsvpErrorMessage,
@@ -62,7 +68,9 @@ const markAllReadBtn = document.getElementById("markAllReadBtn");
 const toastBox = document.getElementById("toastBox");
 
 let me = null;
-let amAdmin = false;
+// Actual organizer capability of the signed-in account, independent of the
+// Student/Mentor tab chosen at login — seeding is allowed for any admin.
+let canSeed = false;
 let events = [];
 let clubs = [];
 let rsvps = {}; // { eventId: [uid, ...] }
@@ -215,7 +223,9 @@ onAuthStateChanged(auth, async (user) => {
   try {
     const uid = user.uid;
     const isAdmin = isSignedInAsStudent(user) ? false : await checkIsAdmin(user);
-    amAdmin = isAdmin;
+    // Even when the organizer picked the Student tab, their account can still
+    // publish the starter content — the rules gate writes by account, not tab.
+    canSeed = isAdmin || (await checkIsAdmin(user));
     const role = isAdmin ? "Admin" : "Student";
 
     const userRef = doc(db, "users", uid);
@@ -310,19 +320,23 @@ function updateCreditsAndCerts(credits, certs) {
 function startLiveData() {
   if (!me) return;
 
-  // First admin landing on an empty campus: load the starter clubs/events
-  // into Firestore right here so the dashboard (and every student) has
-  // content immediately. The live listeners below pick the new rows up.
-  if (amAdmin) {
+  // First organizer landing on an empty campus (either login tab): load the
+  // starter clubs/events into Firestore right here so the dashboard — and
+  // every student — has content immediately. The live listeners below pick
+  // the new rows up. Failures are reported, never swallowed.
+  if (canSeed) {
     Promise.all([
       autoSeedClubsIfEmpty(true),
       autoSeedEventsIfEmpty(me, true)
     ]).then(([clubsResult, eventsResult]) => {
       const added = [];
-      if (clubsResult) added.push(`${clubsResult.created} clubs`);
-      if (eventsResult) added.push(`${eventsResult.created} events`);
+      if (clubsResult?.created) added.push(`${clubsResult.created} clubs`);
+      if (eventsResult?.created) added.push(`${eventsResult.created} events`);
       if (added.length) {
         notify(`Your campus was empty — ${added.join(" and ")} added automatically. Manage them from the Clubs and Events pages.`, "success");
+      } else {
+        if (clubsResult?.failed) notify(seedOutcome("clubs", clubsResult), "error");
+        if (eventsResult?.failed) notify(seedOutcome("events", eventsResult), "error");
       }
     }).catch((err) => console.warn("Auto-seed warning:", err));
   }
@@ -440,12 +454,63 @@ function renderAll() {
 
   renderCards(upcoming.slice(0, 3));
   renderCampusClubs(clubs.slice(0, 4));
+  renderCampusSeedBanner();
   renderStats();
   renderRecentActivity(upcoming);
   renderNotifications(upcoming);
   runSearch();
   refreshIcons();
 }
+
+/**
+ * When the whole campus is empty, tell the user exactly what to do:
+ * organizers get a one-click "Load starter clubs & events" button; students
+ * get a hint that an organizer must publish the content first.
+ */
+function renderCampusSeedBanner() {
+  const banner = document.getElementById("campusSeedBanner");
+  if (!banner) return;
+  const empty = events.length === 0 && clubs.length === 0;
+  if (!empty) {
+    banner.hidden = true;
+    banner.innerHTML = "";
+    return;
+  }
+  banner.hidden = false;
+  banner.innerHTML = canSeed
+    ? `<div class="card" style="border:1px solid rgba(99,102,241,.45);">
+         <div class="card-head"><h2><i data-lucide="sparkles"></i>Your campus directory is empty</h2></div>
+         <p style="color:#aab2de;margin:6px 0 14px;">Publish the starter clubs and events (all six domains, with backgrounds and organizer contacts) to the database with one click. You can edit or delete everything afterwards.</p>
+         <button class="btn btn-primary" type="button" data-seed-campus>Load starter clubs &amp; events</button>
+       </div>`
+    : `<div class="card"><p class="empty-state-msg">Campus content hasn't been published yet. An organizer needs to sign in once (Mentor tab) to load the starter clubs and events.</p></div>`;
+  refreshIcons();
+}
+
+// One-click manual load from the dashboard banner (bypasses the auto-seed
+// guard, so it also recovers from any earlier failed attempt).
+document.addEventListener("click", async (e) => {
+  const btn = e.target.closest("[data-seed-campus]");
+  if (!btn || !me || !canSeed) return;
+  btn.disabled = true;
+  btn.textContent = "Loading…";
+  try {
+    const [c, ev] = await Promise.all([seedStarterClubs(), seedStarterEvents(me)]);
+    if (c.created || ev.created) {
+      notify(`${c.created} clubs and ${ev.created} events added to your campus.`, "success");
+    } else if (c.failed || ev.failed) {
+      if (c.failed) notify(seedOutcome("clubs", c), "error");
+      if (ev.failed) notify(seedOutcome("events", ev), "error");
+    } else {
+      notify("Starter content already exists — nothing to add.", "info");
+    }
+  } catch (err) {
+    notify(`Load failed: ${err?.message || err}`, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Load starter clubs & events";
+  }
+});
 
 function renderCards(list) {
   const grid = document.getElementById("upcomingEventsGrid");

@@ -27,55 +27,67 @@ import { ORGANIZER, STARTER_CLUBS, STARTER_EVENTS } from "./seed-data.js";
 /* it — the security rules only allow admins to create these anyway.   */
 /* ------------------------------------------------------------------ */
 
-const AUTOSEED_CLUBS_KEY = "mitsconnect_autoseed_clubs";
-const AUTOSEED_EVENTS_KEY = "mitsconnect_autoseed_events";
+// v2 keys: earlier builds set the guard BEFORE writing, so a failed first
+// attempt could silence every later retry. The guard is now written only
+// after a successful seed, and the new key ignores any stuck old flag.
+const AUTOSEED_CLUBS_KEY = "mitsconnect_autoseed_clubs_v2";
+const AUTOSEED_EVENTS_KEY = "mitsconnect_autoseed_events_v2";
 
 /**
  * Seed clubs if the directory is empty. Pass knownEmpty=true when the
- * caller already holds an empty snapshot (saves a read). Returns the
- * {created, skipped, failed} result when something was created, else null.
+ * caller already holds an empty snapshot (saves a read).
+ * Returns the {created, skipped, failed, firstError} result when a seed was
+ * attempted (so callers can report failures), or null when nothing was done.
+ * The once-per-browser guard is only set after a successful seed.
  */
-export async function autoSeedClubsIfEmpty(isAdmin, knownEmpty = false) {
-  if (!isAdmin) return null;
+export async function autoSeedClubsIfEmpty(canSeed, knownEmpty = false) {
+  if (!canSeed) return null;
   try {
     if (localStorage.getItem(AUTOSEED_CLUBS_KEY)) return null;
     if (!knownEmpty) {
       const snap = await getDocs(collection(db, "clubs"));
       if (!snap.empty) return null;
     }
-    localStorage.setItem(AUTOSEED_CLUBS_KEY, "1");
   } catch {
     return null; // storage/read unavailable — the manual button still works
   }
-  try {
-    const result = await seedStarterClubs();
-    return result.created > 0 ? result : null;
-  } catch (error) {
-    console.warn("Auto-seed clubs failed:", error);
-    return null;
+  const result = await seedStarterClubs();
+  if (result.created > 0 || (result.skipped > 0 && result.failed === 0)) {
+    try { localStorage.setItem(AUTOSEED_CLUBS_KEY, "1"); } catch { /* ignore */ }
   }
+  return result;
 }
 
 /** Same for events; the seeder needs the admin user for createdBy. */
-export async function autoSeedEventsIfEmpty(user, isAdmin, knownEmpty = false) {
-  if (!isAdmin || !user?.uid) return null;
+export async function autoSeedEventsIfEmpty(user, canSeed, knownEmpty = false) {
+  if (!canSeed || !user?.uid) return null;
   try {
     if (localStorage.getItem(AUTOSEED_EVENTS_KEY)) return null;
     if (!knownEmpty) {
       const snap = await getDocs(collection(db, "events"));
       if (!snap.empty) return null;
     }
-    localStorage.setItem(AUTOSEED_EVENTS_KEY, "1");
   } catch {
     return null;
   }
-  try {
-    const result = await seedStarterEvents(user);
-    return result.created > 0 ? result : null;
-  } catch (error) {
-    console.warn("Auto-seed events failed:", error);
-    return null;
+  const result = await seedStarterEvents(user);
+  if (result.created > 0 || (result.skipped > 0 && result.failed === 0)) {
+    try { localStorage.setItem(AUTOSEED_EVENTS_KEY, "1"); } catch { /* ignore */ }
   }
+  return result;
+}
+
+/** One-line outcome for a seed result, for toasts/logs. */
+export function seedOutcome(kind, result) {
+  if (!result) return "";
+  if (result.created > 0) {
+    return `${result.created} starter ${kind} added to Firestore.`;
+  }
+  if (result.failed > 0) {
+    return `Could not load starter ${kind}: ${result.firstError || "write failed"}. ` +
+      "If this says 'permissions', sign in with the organizer college account.";
+  }
+  return `Starter ${kind} already exist — nothing to add.`;
 }
 
 /** Same 12-hex-char venue code the Post-event form mints (events.js). */
@@ -93,6 +105,7 @@ export async function seedStarterClubs() {
   let created = 0;
   let skipped = 0;
   let failed = 0;
+  let firstError = "";
 
   for (const club of STARTER_CLUBS) {
     try {
@@ -115,11 +128,12 @@ export async function seedStarterClubs() {
       created += 1;
     } catch (error) {
       console.warn(`Seed club "${club.id}" failed:`, error);
+      if (!firstError) firstError = error?.message || String(error);
       failed += 1;
     }
   }
 
-  return { created, skipped, failed };
+  return { created, skipped, failed, firstError };
 }
 
 /**
@@ -135,6 +149,7 @@ export async function seedStarterEvents(user) {
   let created = 0;
   let skipped = 0;
   let failed = 0;
+  let firstError = "";
 
   for (const ev of STARTER_EVENTS) {
     try {
@@ -161,11 +176,12 @@ export async function seedStarterEvents(user) {
       created += 1;
     } catch (error) {
       console.warn(`Seed event "${ev.id}" failed:`, error);
+      if (!firstError) firstError = error?.message || String(error);
       failed += 1;
     }
   }
 
-  return { created, skipped, failed };
+  return { created, skipped, failed, firstError };
 }
 
 /** Human-readable one-line summary for the toast. */
