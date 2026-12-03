@@ -26,7 +26,8 @@ import {
   initThemeToggle,
   refreshIcons,
   showToast,
-  isSignedInAsStudent
+  isSignedInAsStudent,
+  getStoredSession
 } from "./utils.js";
 import {
   certificateCardHTML,
@@ -84,6 +85,25 @@ async function bootDemoCertificates() {
   if ($("authLoading")) $("authLoading").hidden = true;
   refreshIcons();
   mountDemoBanner();
+}
+
+// Returning signed-in user: reveal the right Certificates view instantly from
+// the cached session so navigating here never flashes "Checking authentication…".
+// onAuthStateChanged confirms the role and loads the live certificates.
+const cachedSession = getStoredSession();
+if (cachedSession && !isDemoMode()) {
+  isAdmin = String(cachedSession.role || "").toLowerCase() === "mentor";
+  const cachedName = cachedSession.name || cachedSession.email || "Student";
+  studentFullName = cachedName;
+  if (isAdmin) {
+    paintAdminHeader(cachedName);
+    enterAdminView();
+  } else {
+    paintStudentHeader(cachedName, cachedSession.email || "", cachedSession.photo);
+    enterStudentView();
+  }
+  if ($("authLoading")) $("authLoading").hidden = true;
+  refreshIcons();
 }
 
 onAuthStateChanged(auth, async (user) => {
@@ -154,6 +174,7 @@ async function enterStudentView() {
   document.body.style.background = "";
   document.body.style.color = "";
   document.body.style.fontFamily = "";
+  if ($("adminApp")) $("adminApp").hidden = true;
   $("studentApp").hidden = false;
 }
 
@@ -163,6 +184,7 @@ async function enterAdminView() {
   document.body.style.background = "";
   document.body.style.color = "";
   document.body.style.fontFamily = "";
+  if ($("studentApp")) $("studentApp").hidden = true;
   $("adminApp").hidden = false;
   initThemeToggle("theme");
 }

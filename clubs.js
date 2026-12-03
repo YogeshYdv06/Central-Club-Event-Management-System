@@ -33,7 +33,8 @@ import {
   getClubMemberCount,
   isUserInLegacyMembers,
   sanitizeCsvCell,
-  isSignedInAsStudent
+  isSignedInAsStudent,
+  getStoredSession
 } from "./utils.js";
 import { clubCardHTML, myClubItemHTML } from "./clubs-ui.js?v=20261203b";
 import { isValidLocalCover } from "./seed-data.js";
@@ -118,6 +119,21 @@ function bootDemoClubs() {
   const stats = demoStats();
   updateStats(stats.rsvps, stats.certs);
   mountDemoBanner();
+}
+
+// Returning signed-in user: reveal the page instantly from the cached session
+// so navigating here never flashes the "Checking authentication…" screen. The
+// live onAuthStateChanged below confirms the session, fixes the role and loads
+// data; if there is no real user it redirects to sign-in.
+const cachedSession = getStoredSession();
+if (cachedSession && !isDemoMode()) {
+  isAdmin = String(cachedSession.role || "").toLowerCase() === "mentor";
+  paintProfile(
+    cachedSession.name || cachedSession.email || "Student",
+    isAdmin ? "Admin" : "Student",
+    cachedSession.photo
+  );
+  reveal();
 }
 
 onAuthStateChanged(auth, async (user) => {

@@ -125,7 +125,8 @@ export function initThemeToggle(buttonId = "theme") {
   }
 
   const btn = document.getElementById(buttonId);
-  if (!btn) return;
+  if (!btn || btn.dataset.themeBound === "1") return;
+  btn.dataset.themeBound = "1";
   btn.addEventListener("click", () => {
     const isDark = root.dataset.theme
       ? root.dataset.theme === "dark"
