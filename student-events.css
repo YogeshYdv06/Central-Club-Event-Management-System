@@ -869,6 +869,13 @@
   cursor:not-allowed;
 }
 
+.ev-btn.waiting{
+  background:rgba(245,158,11,.18);
+  border:1px solid #f59e0b;
+  color:#fcd34d;
+  box-shadow:none;
+}
+
 .ev-btn:disabled{
   opacity:.65;
   cursor:not-allowed;

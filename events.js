@@ -65,9 +65,15 @@ import {
   eventHref,
   catMeta,
   FILTER_CATEGORIES
-} from "./events-ui.js?v=20261203b";
+} from "./events-ui.js?v=20261203f";
 import { isValidLocalCover } from "./seed-data.js";
-import { seedStarterEvents, seedSummary, autoSeedEventsOnce, seedOutcome } from "./seed-firestore.js?v=20261203e";
+import { seedStarterEvents, seedSummary, autoSeedEventsOnce, seedOutcome } from "./seed-firestore.js?v=20261203f";
+import {
+  requestEventJoin,
+  cancelEventRequest,
+  approveEventRequest,
+  rejectEventRequest
+} from "./event-requests-client.js?v=20261203f";
 
 const $ = (id) => document.getElementById(id);
 const toastEl = $("toast");
@@ -89,6 +95,11 @@ let rsvpUnsubs = {};
 let myWaitlist = new Set(); // event ids the student is waiting on
 let waitlistUnsub = null;
 let waitlistPoll = null;
+let myRequests = new Set(); // event ids the student has a pending join request for
+let myRequestsUnsub = null;
+let pendingEventRequests = new Map(); // admin: `${eventId}::${uid}` -> request row
+let requestCounts = {}; // admin: eventId -> pending request count
+let adminRequestsUnsub = null;
 let studentCat = "all"; // student: category filter
 let onlyMineStudent = false; // student: "My Registrations" toggle from user menu
 let adminFilter = "upcoming"; // admin: upcoming | mine | past | all
@@ -99,6 +110,9 @@ let loadNoticeTimer = null;
 let notifAllRead = false;
 const openLists = new Set();
 const inFlightRsvps = new Set();
+const requestsModal = $("requestsModal");
+const requestsBody = $("requestsBody");
+const reqCountEl = $("reqCount");
 
 /* ---------- boot ---------- */
 
@@ -165,7 +179,7 @@ onAuthStateChanged(auth, async (user) => {
 /* ---------- role-specific chrome ---------- */
 
 // Bump when shared CSS changes so browsers fetch the new file instead of a cached copy.
-const ASSET_VERSION = "20261116c";
+const ASSET_VERSION = "20261203f";
 
 function loadCss(href) {
   return new Promise((resolve) => {
@@ -245,6 +259,14 @@ function cleanupListeners() {
     try { waitlistUnsub(); } catch { /* ignore */ }
     waitlistUnsub = null;
   }
+  if (myRequestsUnsub) {
+    try { myRequestsUnsub(); } catch { /* ignore */ }
+    myRequestsUnsub = null;
+  }
+  if (adminRequestsUnsub) {
+    try { adminRequestsUnsub(); } catch { /* ignore */ }
+    adminRequestsUnsub = null;
+  }
   if (waitlistPoll) {
     clearInterval(waitlistPoll);
     waitlistPoll = null;
@@ -253,6 +275,9 @@ function cleanupListeners() {
     try { unsub(); } catch { /* ignore */ }
   });
   rsvpUnsubs = {};
+  myRequests = new Set();
+  pendingEventRequests = new Map();
+  requestCounts = {};
 }
 
 function startListeners() {
@@ -324,6 +349,42 @@ function startListeners() {
       },
       (err) => console.warn("RSVP read warning:", err)
     );
+
+    // Live inbox of every pending event join request (collection-group).
+    // Powers the "Join requests" badge, the per-event request counts, and the
+    // Requests modal — the exact analogue of the club joinRequests inbox.
+    try {
+      adminRequestsUnsub = onSnapshot(
+        query(collectionGroup(db, "eventRequests"), where("status", "==", "pending")),
+        (snap) => {
+          const map = new Map();
+          const counts = {};
+          snap.forEach((d) => {
+            const eid = d.ref.parent?.parent?.id;
+            if (!eid) return;
+            const data = d.data() || {};
+            const key = `${eid}::${d.id}`;
+            map.set(key, {
+              key,
+              eventId: eid,
+              userId: d.id,
+              userName: data.userName || "Student",
+              userEmail: data.userEmail || "",
+              requestedAt: data.requestedAt || null
+            });
+            counts[eid] = (counts[eid] || 0) + 1;
+          });
+          pendingEventRequests = map;
+          requestCounts = counts;
+          updateRequestBadge();
+          if (requestsModal && !requestsModal.hidden) renderEventRequestRows();
+          renderAdmin();
+        },
+        (err) => console.warn("Event requests read warning:", err)
+      );
+    } catch (err) {
+      console.warn("Event requests listener unavailable:", err);
+    }
     return;
   }
 
@@ -386,6 +447,26 @@ function startListeners() {
     );
   } catch (err) {
     console.warn("Waitlist listener unavailable:", err);
+  }
+
+  // Live view of MY pending event join requests (collection-group, self only).
+  // When an organizer approves, the request vanishes and the RSVP listener
+  // flips the card to "Registered" automatically.
+  try {
+    myRequestsUnsub = onSnapshot(
+      query(collectionGroup(db, "eventRequests"), where("userId", "==", me?.uid || "___none___")),
+      (snap) => {
+        myRequests = new Set();
+        snap.forEach((d) => {
+          const eid = d.ref.parent?.parent?.id;
+          if (eid && (d.data().status || "pending") === "pending") myRequests.add(eid);
+        });
+        renderStudent();
+      },
+      (err) => console.warn("Event requests read warning:", err)
+    );
+  } catch (err) {
+    console.warn("Event requests listener unavailable:", err);
   }
 
   // Auto-claim: if a seat opens while someone waits, claim it within ~30s.
@@ -522,7 +603,8 @@ function renderStudent() {
         mine: isMine(ev.id),
         past: (ev.date || "") < today,
         busy: inFlightRsvps.has(ev.id),
-        waitlisted: myWaitlist.has(ev.id)
+        waitlisted: myWaitlist.has(ev.id),
+        requested: myRequests.has(ev.id)
       })
     )
     .join("");
@@ -691,6 +773,18 @@ $("evGrid")?.addEventListener("click", async (ev) => {
       toast(url);
     }
     $("evGrid").querySelectorAll("[data-card-dd]").forEach((el) => (el.hidden = true));
+    return;
+  }
+
+  const reqBtn = ev.target.closest("[data-request]");
+  if (reqBtn) {
+    requestJoin(reqBtn.dataset.request, reqBtn);
+    return;
+  }
+
+  const cancelReqBtn = ev.target.closest("[data-cancel-request]");
+  if (cancelReqBtn) {
+    cancelRequest(cancelReqBtn.dataset.cancelRequest, cancelReqBtn);
     return;
   }
 
@@ -897,6 +991,9 @@ function adminCard(ev, today) {
     `<div class="foot"><div class="count">${going} going` +
     (cap > 0 ? ` <span>/ ${cap} spots</span>` : "") +
     `</div><div class="acts">` +
+    (requestCounts[ev.id]
+      ? `<button class="linkbtn req-open" type="button" data-open-requests="${esc(ev.id)}" title="Review pending join requests for this event">📨 ${requestCounts[ev.id]} request${requestCounts[ev.id] === 1 ? "" : "s"}</button>`
+      : "") +
     (waitlistCounts[ev.id]
       ? `<button class="linkbtn wl-promote" type="button" data-promote="${esc(ev.id)}" title="Move the longest-waiting student into a free seat">⏳ ${waitlistCounts[ev.id]} waiting · Promote</button>`
       : "") +
@@ -933,6 +1030,131 @@ async function promoteWaitlist(eventId) {
     toast(error?.message || "Couldn't promote — check your admin access.");
   }
 }
+
+/* ---------- event join requests (admin) ---------- */
+
+/** Paint the "Join requests" badge with the total pending count. */
+function updateRequestBadge() {
+  if (!reqCountEl) return;
+  const total = pendingEventRequests.size;
+  reqCountEl.textContent = String(total);
+  reqCountEl.hidden = total === 0;
+}
+
+function eventTitleFor(id) {
+  return events.find((e) => e.id === id)?.title || "Event";
+}
+
+async function openRequestsModal() {
+  if (!requestsModal || !requestsBody) return;
+  requestsBody.innerHTML = '<p class="empty">Loading requests…</p>';
+  requestsModal.hidden = false;
+  refreshIcons();
+  await ensureProfiles().catch(() => {});
+  renderEventRequestRows();
+}
+
+function renderEventRequestRows() {
+  if (!requestsBody) return;
+  const rows = [...pendingEventRequests.values()].sort((a, b) => {
+    const t = eventTitleFor(a.eventId).localeCompare(eventTitleFor(b.eventId));
+    if (t !== 0) return t;
+    const at = a.requestedAt?.toMillis ? a.requestedAt.toMillis() : 0;
+    const bt = b.requestedAt?.toMillis ? b.requestedAt.toMillis() : 0;
+    return at - bt;
+  });
+
+  if (!rows.length) {
+    requestsBody.innerHTML = '<p class="empty">No pending event requests right now.</p>';
+    return;
+  }
+
+  requestsBody.innerHTML = `<div class="req-list">${rows
+    .map((req) => {
+      const p = findProfile(profiles, req.userId, req.userEmail);
+      const profileBits = [yearLabel(p?.year), p?.branch].filter(Boolean).join(" · ");
+      const when =
+        req.requestedAt && typeof req.requestedAt.toDate === "function"
+          ? req.requestedAt.toDate().toLocaleString("en-IN")
+          : "Requested recently";
+      return `<div class="req-row" data-req="${esc(req.key)}">
+        <span class="who2">
+          <b>${esc(p?.name || req.userName)}<span class="event-pill">${esc(eventTitleFor(req.eventId))}</span></b>
+          <small>${esc(req.userEmail || "No email")}${profileBits ? " · " + esc(profileBits) : ""}</small>
+          <small>${esc(when)}</small>
+        </span>
+        <span class="acts2">
+          <button class="btn req-approve" type="button" data-approve="${esc(req.key)}">Approve</button>
+          <button class="btn req-reject" type="button" data-reject="${esc(req.key)}">Reject</button>
+        </span>
+      </div>`;
+    })
+    .join("")}</div>`;
+  refreshIcons();
+}
+
+requestsBody?.addEventListener("click", async (ev) => {
+  const approveBtn = ev.target.closest("[data-approve]");
+  const rejectBtn = ev.target.closest("[data-reject]");
+  if (!approveBtn && !rejectBtn) return;
+
+  const key = (approveBtn || rejectBtn).dataset.approve || (approveBtn || rejectBtn).dataset.reject;
+  const req = pendingEventRequests.get(key);
+  if (!req) return;
+
+  const row = requestsBody.querySelector(`[data-req="${CSS.escape(key)}"]`);
+  row?.querySelectorAll("button").forEach((b) => (b.disabled = true));
+
+  try {
+    if (approveBtn) {
+      const result = await approveEventRequest(req.eventId, req.userId);
+      if (result.approved) {
+        toast(`Approved ${result.name || req.userName} for ${eventTitleFor(req.eventId)}.`);
+      } else if (result.reason === "already") {
+        toast(`${result.name || req.userName} is already registered — request cleared.`);
+      } else if (result.reason === "full") {
+        toast("This event is full — free a seat (or raise capacity) before approving.");
+        row?.querySelectorAll("button").forEach((b) => (b.disabled = false));
+        return;
+      } else if (result.reason === "legacy") {
+        toast("This event has no RSVP counter yet — ask a student to RSVP once first.");
+        row?.querySelectorAll("button").forEach((b) => (b.disabled = false));
+        return;
+      } else {
+        toast("That request is no longer pending.");
+      }
+    } else {
+      await rejectEventRequest(req.eventId, req.userId);
+      toast("Join request rejected.");
+    }
+
+    pendingEventRequests.delete(key);
+    row?.remove();
+    if (!requestsBody.querySelector(".req-row")) {
+      requestsBody.innerHTML = '<p class="empty">No pending event requests right now.</p>';
+    }
+    updateRequestBadge();
+    renderAdmin();
+  } catch (error) {
+    console.error("Error processing event request:", error);
+    toast(rsvpErrorMessage(error));
+    row?.querySelectorAll("button").forEach((b) => (b.disabled = false));
+  }
+});
+
+$("requestsBtn")?.addEventListener("click", openRequestsModal);
+
+function closeRequestsModal() {
+  if (requestsModal) requestsModal.hidden = true;
+}
+
+requestsModal?.addEventListener("click", (e) => {
+  if (e.target === requestsModal || e.target.closest("[data-close-req]")) closeRequestsModal();
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeRequestsModal();
+});
 
 /* ---------- QR check-in (admin) ---------- */
 
@@ -1315,6 +1537,11 @@ $("list")?.addEventListener("click", async (ev) => {
     return;
   }
 
+  if (btn.dataset.openRequests) {
+    openRequestsModal();
+    return;
+  }
+
   if (btn.dataset.edit) {
     openEventModal(btn.dataset.edit);
     return;
@@ -1338,6 +1565,66 @@ $("list")?.addEventListener("click", async (ev) => {
     toggleRsvp(btn.dataset.rsvp, btn);
   }
 });
+
+/* ---------- event join requests (student) ---------- */
+
+/** Student asks to attend; an organizer approves it later (mirrors clubs). */
+async function requestJoin(id, btn) {
+  if (inFlightRsvps.has(id)) return;
+
+  if (isDemoMode()) {
+    myRequests.add(id);
+    renderStudent();
+    toast("Request sent! (demo) An organizer would approve it.");
+    return;
+  }
+
+  inFlightRsvps.add(id);
+  if (btn) btn.disabled = true;
+  try {
+    const result = await requestEventJoin(id);
+    myRequests.add(id);
+    renderStudent();
+    toast(
+      result.already
+        ? "Your request is already pending approval."
+        : "Request sent! Awaiting organizer approval."
+    );
+  } catch (error) {
+    console.error(error);
+    toast(rsvpErrorMessage(error));
+  } finally {
+    inFlightRsvps.delete(id);
+    if (btn && btn.isConnected) btn.disabled = false;
+  }
+}
+
+/** Student withdraws their own pending request. */
+async function cancelRequest(id, btn) {
+  if (inFlightRsvps.has(id)) return;
+
+  if (isDemoMode()) {
+    myRequests.delete(id);
+    renderStudent();
+    toast("Join request cancelled. (demo)");
+    return;
+  }
+
+  inFlightRsvps.add(id);
+  if (btn) btn.disabled = true;
+  try {
+    await cancelEventRequest(id);
+    myRequests.delete(id);
+    renderStudent();
+    toast("Join request cancelled.");
+  } catch (error) {
+    console.error(error);
+    toast(rsvpErrorMessage(error));
+  } finally {
+    inFlightRsvps.delete(id);
+    if (btn && btn.isConnected) btn.disabled = false;
+  }
+}
 
 /* ---------- RSVP (shared by both views) ---------- */
 async function toggleRsvp(id, btn) {

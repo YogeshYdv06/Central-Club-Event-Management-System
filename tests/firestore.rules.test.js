@@ -16,6 +16,7 @@ const {
 const {
   arrayUnion,
   collection,
+  collectionGroup,
   deleteDoc,
   doc,
   getDoc,
@@ -865,4 +866,167 @@ test('students cannot write an admin role onto their own profile', async () => {
   await assertSucceeds(setDoc(doc(newbie, 'users', 'newbie'), { uid: 'newbie', name: 'Newbie' }));
   await assertFails(updateDoc(doc(newbie, 'users', 'newbie'), { role: 'admin' }));
   await assertSucceeds(updateDoc(doc(newbie, 'users', 'newbie'), { name: 'Newbie B' }));
+});
+
+/* ------------------------------------------------------------------ */
+/* Event join requests — the event analogue of club joinRequests.      */
+/* Student asks (pending) → organizer approves (paired RSVP +1) or     */
+/* rejects. Mirrors event-requests-client.js exactly.                  */
+/* ------------------------------------------------------------------ */
+
+function requestPayload(user) {
+  return {
+    userId: user.uid,
+    userName: 'Test Student',
+    userEmail: user.email,
+    status: 'pending',
+    requestedAt: serverTimestamp()
+  };
+}
+
+async function seedRequest(student) {
+  await env.withSecurityRulesDisabled(async (context) => {
+    await context
+      .firestore()
+      .doc(`events/${EVENT_ID}/eventRequests/${student.uid}`)
+      .set({
+        userId: student.uid,
+        userName: 'Test Student',
+        userEmail: student.email,
+        status: 'pending',
+        requestedAt: new Date()
+      });
+  });
+}
+
+/** Mirrors approveEventRequest: RSVP + paired +1 + delete request, one tx. */
+function approveRequestTx(db, student) {
+  const eventRef = doc(db, 'events', EVENT_ID);
+  const reqRef = doc(db, 'events', EVENT_ID, 'eventRequests', student.uid);
+  const rsvpRef = doc(db, 'events', EVENT_ID, 'rsvps', student.uid);
+  return runTransaction(db, async (tx) => {
+    const eventSnap = await tx.get(eventRef);
+    await tx.get(reqRef);
+    await tx.get(rsvpRef);
+    await tx.get(doc(db, 'users', student.uid));
+    const count = Math.max(0, eventSnap.data().rsvpCount || 0);
+    tx.set(rsvpRef, rsvpPayload(student));
+    tx.update(eventRef, { rsvpCount: count + 1 });
+    tx.delete(reqRef);
+  });
+}
+
+test('college student creates their own pending event request', async () => {
+  await assertSucceeds(
+    setDoc(doc(asUser(STUDENT), 'events', EVENT_ID, 'eventRequests', STUDENT.uid), requestPayload(STUDENT))
+  );
+});
+
+test('an event request must start as pending', async () => {
+  await assertFails(
+    setDoc(doc(asUser(STUDENT), 'events', EVENT_ID, 'eventRequests', STUDENT.uid), {
+      ...requestPayload(STUDENT),
+      status: 'approved'
+    })
+  );
+});
+
+test('student cannot create a request under another uid', async () => {
+  await assertFails(
+    setDoc(doc(asUser(STUDENT), 'events', EVENT_ID, 'eventRequests', OTHER_STUDENT.uid), requestPayload(STUDENT))
+  );
+});
+
+test('student cannot spoof the userId on their request', async () => {
+  await assertFails(
+    setDoc(doc(asUser(STUDENT), 'events', EVENT_ID, 'eventRequests', STUDENT.uid), {
+      ...requestPayload(STUDENT),
+      userId: OTHER_STUDENT.uid
+    })
+  );
+});
+
+test('non-college outsider cannot request to join an event', async () => {
+  await assertFails(
+    setDoc(doc(asOutsider(), 'events', EVENT_ID, 'eventRequests', 'outsider'), {
+      userId: 'outsider',
+      userName: 'Outsider',
+      userEmail: 'outsider@example.com',
+      status: 'pending',
+      requestedAt: serverTimestamp()
+    })
+  );
+});
+
+test('student reads their own request; another student cannot', async () => {
+  await seedRequest(STUDENT);
+  await assertSucceeds(getDoc(doc(asUser(STUDENT), 'events', EVENT_ID, 'eventRequests', STUDENT.uid)));
+  await assertFails(getDoc(doc(asUser(OTHER_STUDENT), 'events', EVENT_ID, 'eventRequests', STUDENT.uid)));
+  await assertSucceeds(getDoc(doc(asAdmin(), 'events', EVENT_ID, 'eventRequests', STUDENT.uid)));
+});
+
+test('student cancels their own request but not another student\'s', async () => {
+  await seedRequest(STUDENT);
+  await seedRequest(OTHER_STUDENT);
+  await assertFails(deleteDoc(doc(asUser(STUDENT), 'events', EVENT_ID, 'eventRequests', OTHER_STUDENT.uid)));
+  await assertSucceeds(deleteDoc(doc(asUser(STUDENT), 'events', EVENT_ID, 'eventRequests', STUDENT.uid)));
+});
+
+test('student cannot approve their own request (update is admin-only)', async () => {
+  await seedRequest(STUDENT);
+  await assertFails(
+    updateDoc(doc(asUser(STUDENT), 'events', EVENT_ID, 'eventRequests', STUDENT.uid), { status: 'approved' })
+  );
+});
+
+test('admin lists every pending request via a collection-group query', async () => {
+  await seedRequest(STUDENT);
+  await seedRequest(OTHER_STUDENT);
+  await assertSucceeds(
+    getDocs(query(collectionGroup(asAdmin(), 'eventRequests'), where('status', '==', 'pending')))
+  );
+});
+
+test('student collection-group query is limited to their own userId', async () => {
+  await seedRequest(STUDENT);
+  await seedRequest(OTHER_STUDENT);
+  await assertSucceeds(
+    getDocs(query(collectionGroup(asUser(STUDENT), 'eventRequests'), where('userId', '==', STUDENT.uid)))
+  );
+  await assertFails(
+    getDocs(query(collectionGroup(asUser(STUDENT), 'eventRequests'), where('userId', '==', OTHER_STUDENT.uid)))
+  );
+});
+
+test('admin approves a request: paired RSVP +1 and the request is removed', async () => {
+  await seedRequest(OTHER_STUDENT);
+  await assertSucceeds(approveRequestTx(asAdmin(), OTHER_STUDENT));
+  await env.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    const rsvp = await db.doc(`events/${EVENT_ID}/rsvps/${OTHER_STUDENT.uid}`).get();
+    const req = await db.doc(`events/${EVENT_ID}/eventRequests/${OTHER_STUDENT.uid}`).get();
+    const ev = await db.doc(`events/${EVENT_ID}`).get();
+    assert.equal(rsvp.exists, true);
+    assert.equal(req.exists, false);
+    assert.equal(ev.data().rsvpCount, 1);
+  });
+});
+
+test('approving a request still respects capacity', async () => {
+  await env.withSecurityRulesDisabled(async (context) => {
+    await context.firestore().doc(`events/${EVENT_ID}`).set({ capacity: 1, rsvpCount: 1 }, { merge: true });
+  });
+  await seedRequest(OTHER_STUDENT);
+  await assertFails(approveRequestTx(asAdmin(), OTHER_STUDENT));
+});
+
+test('admin rejects a request by deleting it', async () => {
+  await seedRequest(STUDENT);
+  await assertSucceeds(deleteDoc(doc(asAdmin(), 'events', EVENT_ID, 'eventRequests', STUDENT.uid)));
+});
+
+test('a student cannot grant a seat to another student via the request inbox', async () => {
+  await seedRequest(OTHER_STUDENT);
+  // Only an organizer may turn a request into an RSVP for somebody else.
+  await assertFails(approveRequestTx(asUser(STUDENT), OTHER_STUDENT));
 });

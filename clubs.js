@@ -37,7 +37,7 @@ import {
 } from "./utils.js";
 import { clubCardHTML, myClubItemHTML } from "./clubs-ui.js?v=20261203b";
 import { isValidLocalCover } from "./seed-data.js";
-import { seedStarterClubs, seedSummary, autoSeedClubsOnce, seedOutcome } from "./seed-firestore.js?v=20261203e";
+import { seedStarterClubs, seedSummary, autoSeedClubsOnce, seedOutcome } from "./seed-firestore.js?v=20261203f";
 import {
   isDemoMode,
   clearDemoMode,

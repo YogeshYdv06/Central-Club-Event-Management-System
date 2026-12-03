@@ -135,8 +135,9 @@
   <div id="toast" class="toast" role="status"></div>
 
   <script type="module">
-    import { auth, db } from "/firebase-init.js";
+    import { auth, db, checkIsAdmin } from "/firebase-init.js";
     import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/13.2.0/firebase-auth.js";
+    import { requestEventJoin, cancelEventRequest } from "/event-requests-client.js?v=20261203f";
     import {
       doc,
       collection,
@@ -153,7 +154,7 @@
       submitCheckin
     } from "/rsvp-client.js?v=20261202b";
     import { fmtDate, fmtTime, todayStr, showToast, esc, safeHttpUrl } from "/utils.js";
-    import { eventCover } from "/events-ui.js?v=20261203b";
+    import { eventCover } from "/events-ui.js?v=20261203f";
     import {
       isDemoMode,
       clearDemoMode,
@@ -181,22 +182,26 @@
     let eventData = null;
     let isGoing = false;
     let onWaitlist = false;
+    let hasRequested = false;   // student has a pending join request
+    let isAdminUser = false;    // organizers register directly; students request
     let currentCount = 0;
     let eventUnsub = null;
     let myRsvpUnsub = null;
     let waitlistUnsub = null;
+    let myRequestUnsub = null;
     let claimPoll = null;
     let rsvpBusy = false;
     let publicPreview = false; // logged-out visitor on a shared link
 
     function stopListeners() {
-      [eventUnsub, myRsvpUnsub, waitlistUnsub].forEach((unsub) => {
+      [eventUnsub, myRsvpUnsub, waitlistUnsub, myRequestUnsub].forEach((unsub) => {
         if (!unsub) return;
         try { unsub(); } catch { /* ignore */ }
       });
       eventUnsub = null;
       myRsvpUnsub = null;
       waitlistUnsub = null;
+      myRequestUnsub = null;
       if (claimPoll) {
         clearInterval(claimPoll);
         claimPoll = null;
@@ -293,7 +298,7 @@
         : `${currentCount} going`;
 
       if (publicPreview) {
-        rsvpBtn.textContent = "Sign in to RSVP";
+        rsvpBtn.textContent = "Sign in to Request";
         rsvpBtn.classList.remove("going", "waiting");
         rsvpBtn.disabled = false;
         return;
@@ -309,26 +314,40 @@
       } else if (rsvpBusy) {
         rsvpBtn.textContent = isGoing
           ? "Cancelling…"
-          : onWaitlist
-            ? "Leaving…"
-            : "Saving…";
+          : hasRequested
+            ? "Cancelling request…"
+            : onWaitlist
+              ? "Leaving…"
+              : "Sending request…";
         rsvpBtn.disabled = true;
       } else if (isGoing) {
-        rsvpBtn.textContent = "✓ Going · Click to Cancel";
+        rsvpBtn.textContent = "✓ Registered · Click to Cancel";
         rsvpBtn.classList.add("going");
         rsvpBtn.classList.remove("waiting");
         rsvpBtn.disabled = false;
-      } else if (onWaitlist) {
-        rsvpBtn.textContent = "On Waitlist · Leave";
+      } else if (isAdminUser) {
+        // Organizers register directly (they manage everyone else's requests).
+        if (onWaitlist) {
+          rsvpBtn.textContent = "On Waitlist · Leave";
+          rsvpBtn.classList.remove("going");
+          rsvpBtn.classList.add("waiting");
+        } else if (full) {
+          rsvpBtn.textContent = "Join Waitlist";
+          rsvpBtn.classList.remove("going", "waiting");
+        } else {
+          rsvpBtn.textContent = "RSVP Now";
+          rsvpBtn.classList.remove("going", "waiting");
+        }
+        rsvpBtn.disabled = false;
+      } else if (hasRequested) {
+        // Student: a pending request awaits organizer approval.
+        rsvpBtn.textContent = "Request Pending · Click to Cancel";
         rsvpBtn.classList.remove("going");
         rsvpBtn.classList.add("waiting");
         rsvpBtn.disabled = false;
-      } else if (full) {
-        rsvpBtn.textContent = "Join Waitlist";
-        rsvpBtn.classList.remove("going", "waiting");
-        rsvpBtn.disabled = false;
       } else {
-        rsvpBtn.textContent = "RSVP Now";
+        // Student: ask to attend (mirrors "Request to Join Club").
+        rsvpBtn.textContent = "Request to Join Event";
         rsvpBtn.classList.remove("going", "waiting");
         rsvpBtn.disabled = false;
       }
@@ -421,6 +440,18 @@
           paintRsvp();
         },
         (err) => console.warn("Waitlist read warning:", err)
+      );
+
+      // 3b. Live "do I have a pending join request?" document. When an
+      // organizer approves it, the request disappears and the RSVP listener
+      // above flips to Registered automatically.
+      myRequestUnsub = onSnapshot(
+        doc(db, "events", eventId, "eventRequests", currentUser.uid),
+        (snap) => {
+          hasRequested = snap.exists() && (snap.data().status || "pending") === "pending";
+          paintRsvp();
+        },
+        (err) => console.warn("Request read warning:", err)
       );
 
       // 4. Safety-net poll + focus hook for claiming a freed seat.
@@ -522,7 +553,7 @@
       }
     }
 
-    onAuthStateChanged(auth, (user) => {
+    onAuthStateChanged(auth, async (user) => {
       stopListeners();
 
       if (!user) {
@@ -559,6 +590,8 @@
         return;
       }
 
+      // Organizers register directly; students go through request → approval.
+      isAdminUser = await checkIsAdmin(user);
       watch();
     });
 
@@ -585,6 +618,37 @@
         currentCount = Math.max(0, Number(eventData?.rsvpCount) || 0);
         showToast(toastEl, nowGoing ? "RSVP confirmed! You're going." : "RSVP cancelled.");
         paintRsvp();
+        return;
+      }
+
+      // STUDENT request flow (mirrors club membership). Organizers skip this
+      // and use the direct RSVP / waitlist flow below. A registered student
+      // (isGoing) falls through to the cancel-RSVP transaction at the bottom.
+      if (!isAdminUser && !isGoing) {
+        rsvpBusy = true;
+        paintRsvp();
+        try {
+          if (hasRequested) {
+            await cancelEventRequest(eventId);
+            hasRequested = false;
+            showToast(toastEl, "Join request cancelled.");
+          } else {
+            const result = await requestEventJoin(eventId);
+            hasRequested = true;
+            showToast(
+              toastEl,
+              result.already
+                ? "Your request is already pending approval."
+                : "Request sent! Awaiting organizer approval."
+            );
+          }
+        } catch (err) {
+          console.error("Request error:", err);
+          showToast(toastEl, rsvpErrorMessage(err));
+        } finally {
+          rsvpBusy = false;
+          paintRsvp();
+        }
         return;
       }
 

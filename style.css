@@ -174,6 +174,7 @@ nav a.active{background:rgba(99,102,241,.55);border:1px solid #8c9bff;box-shadow
 .btn-primary{background:linear-gradient(90deg,#4f46e5,#6366f1)}
 .btn-purple{background:linear-gradient(90deg,#a855f7,#d946ef)}
 .btn-green{background:linear-gradient(90deg,#10b981,#34d399)}
+.btn-amber{background:linear-gradient(90deg,#f59e0b,#fbbf24);color:#3a2a00}
 
 /* ---------- Icon chips ---------- */
 .ico{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;flex:none;color:#fff}
