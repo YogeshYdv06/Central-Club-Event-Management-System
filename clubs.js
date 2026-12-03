@@ -37,7 +37,7 @@ import {
 } from "./utils.js";
 import { clubCardHTML, myClubItemHTML } from "./clubs-ui.js?v=20261203b";
 import { isValidLocalCover } from "./seed-data.js";
-import { seedStarterClubs, seedSummary, autoSeedClubsIfEmpty } from "./seed-firestore.js?v=20261203c";
+import { seedStarterClubs, seedSummary, autoSeedClubsIfEmpty, seedOutcome } from "./seed-firestore.js?v=20261203d";
 import {
   isDemoMode,
   clearDemoMode,
@@ -63,6 +63,7 @@ let onlyMine = false;
 let sortMode = 0; // 0: default, 1: A-Z, 2: most members
 let currentUser = null;
 let isAdmin = false;
+let canSeed = false; // organizer capability, independent of the login tab
 let editingClubId = null;
 
 /* ---------- DOM ---------- */
@@ -133,7 +134,9 @@ onAuthStateChanged(auth, async (user) => {
   currentUser = user;
 
   let displayName = user.displayName || user.email || "Student";
-  isAdmin = isSignedInAsStudent(user) ? false : await checkIsAdmin(user);
+  const capable = await checkIsAdmin(user);
+  isAdmin = isSignedInAsStudent(user) ? false : capable;
+  canSeed = capable;
 
   // Compulsory one-time student profile (admins are skipped).
   const profile = await ensureStudentProfile(user, { isAdmin });
@@ -183,14 +186,16 @@ async function loadClubsAndStats() {
     allClubs = clubsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
     joinedClubIds = new Set(joinedSnap ? joinedSnap.docs.map((d) => d.id) : []);
 
-    // Empty backend + admin visitor → seed once (shared guard with the
-    // Dashboard/Events pages), then show the fresh rows.
-    if (isAdmin && allClubs.length === 0) {
+    // Empty backend + organizer account (either login tab) → seed once
+    // (shared guard with the Dashboard/Events pages), then show fresh rows.
+    if (canSeed && allClubs.length === 0) {
       const result = await autoSeedClubsIfEmpty(true, true);
-      if (result) {
+      if (result?.created) {
         toast(`Directory was empty — ${result.created} starter clubs added automatically. Edit or delete them like any club.`, 5200);
         const fresh = await getDocs(collection(db, "clubs"));
         allClubs = fresh.docs.map((d) => ({ id: d.id, ...d.data() }));
+      } else if (result?.failed) {
+        toast(seedOutcome("clubs", result), 6000);
       }
     }
 
